@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>m&amp;m | Love Story💗🫣</title>
+  <meta name="theme-color" content="#250d2a">
+  <title>Love Story 💗</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,700;1,700&family=Cairo:wght@400;600;700&family=Playfair+Display:ital,wght@0,700;1,700&display=swap" rel="stylesheet">
@@ -16,7 +17,7 @@
   <!-- خلفية القلوب الصغيرة + القلب الكبير بحروف m وجواه M♥︎ -->
   <canvas id="heartCanvas"></canvas>
 
-  <!-- طبقة القلوب المغوشة عند فتح الخاتم وتختفي تدريجياً -->
+  <!-- طبقة القلوب المغوشة عند فتح الخاتم أو الضغط على Next -->
   <canvas id="ringOverlayCanvas"></canvas>
 
   <!-- شاشة الباسورد -->
@@ -42,19 +43,20 @@
 
   <!-- المحتوى الرئيسي بعد كتابة الباسورد -->
   <main id="mainContent" class="main-content is-hidden">
-    <button
-      id="rightEdgeBtn"
-      class="right-edge-btn"
-      type="button"
-      aria-label="التالي"
-      title="التالي"
-    >
-      &#8250;
-    </button>
-
     <div id="contentBox" class="content-box">
+      <div class="story-progress" aria-hidden="true">
+        <div id="storyProgressBar" class="story-progress-bar"></div>
+      </div>
+
       <div id="stepDots" class="step-dots" aria-hidden="true"></div>
-      <div class="initials">m&amp;m</div>
+
+      <div class="brand-header">
+        <div class="initials">m&amp;m</div>
+        <div class="audio-wave-pill" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+      </div>
+
       <h1 id="contentTitle" class="content-title">بداية جديدة من القلب</h1>
 
       <!-- علبة الخاتم في الصفحة الأخيرة واخدة المساحة كلها -->
@@ -67,6 +69,10 @@
 
           <div class="full-box-interior">
             <div class="full-ring-showcase">
+              <span class="sparkle-dot s1"></span>
+              <span class="sparkle-dot s2"></span>
+              <span class="sparkle-dot s3"></span>
+              <span class="sparkle-dot s4"></span>
               <span class="full-ring-gem">💎</span>
               <span class="full-ring-icon">💍</span>
             </div>
@@ -107,6 +113,12 @@
 
       <img id="contentImage" class="content-image is-hidden" src="IMG-1.jpg" alt="صورة من ذكرياتنا">
       <p id="contentBody" class="content-body"></p>
+
+      <!-- مربعان مزخرفان في أسفل الكارت للتنقل -->
+      <div class="nav-boxes">
+        <button id="nextBoxBtn" class="nav-box-btn next-box" type="button">Next</button>
+        <button id="prevBoxBtn" class="nav-box-btn prev-box" type="button">Back</button>
+      </div>
     </div>
   </main>
 
@@ -124,7 +136,7 @@
     const floatingHearts = [];
     const floatingCount = 65;
 
-    // قلوب مغوشة تطلع أول ما الخاتم يتفتح لمدة ~ثانيتين ثم تختفي واحدة واحدة
+    // قلوب مغوشة تطلع عند فتح الخاتم أو الضغط على Next ثم تختفي تدريجياً
     const softBlurHearts = [];
     let overlayAnimId = null;
 
@@ -185,7 +197,7 @@
       overlayCtx.save();
       overlayCtx.translate(h.x, h.y);
       overlayCtx.rotate(h.rotation);
-      overlayCtx.globalAlpha = Math.max(0, Math.min(0.72, h.alpha));
+      overlayCtx.globalAlpha = Math.max(0, Math.min(0.75, h.alpha));
       overlayCtx.filter = `blur(${h.blur}px)`;
       overlayCtx.fillStyle = h.color;
       traceHeartPath(overlayCtx, h.size);
@@ -227,7 +239,7 @@
       }
     }
 
-    function triggerRingSoftHeartsBurst() {
+    function triggerRingSoftHeartsBurst(count = 48) {
       if (!overlayCtx) return;
       softBlurHearts.length = 0;
       if (overlayAnimId) {
@@ -238,26 +250,25 @@
       const w = width || window.innerWidth;
       const h = height || window.innerHeight;
       const now = performance.now();
-      const total = 48;
 
-      for (let i = 0; i < total; i++) {
+      for (let i = 0; i < count; i++) {
         const hue = 328 + Math.random() * 26;
         const lightness = 66 + Math.random() * 18;
         softBlurHearts.push({
-          x: w * (0.12 + Math.random() * 0.76),
-          y: h * (0.18 + Math.random() * 0.64),
-          vx: (Math.random() - 0.5) * 1.4,
-          vy: -0.5 - Math.random() * 1.3,
-          size: 26 + Math.random() * 34,
+          x: w * (0.1 + Math.random() * 0.8),
+          y: h * (0.16 + Math.random() * 0.68),
+          vx: (Math.random() - 0.5) * 1.6,
+          vy: -0.6 - Math.random() * 1.4,
+          size: 24 + Math.random() * 34,
           blur: 3.5 + Math.random() * 4.5,
-          rotation: (Math.random() - 0.5) * 0.5,
-          vRot: (Math.random() - 0.5) * 0.008,
+          rotation: (Math.random() - 0.5) * 0.55,
+          vRot: (Math.random() - 0.5) * 0.009,
           phase: Math.random() * Math.PI * 2,
-          alpha: 0.52 + Math.random() * 0.22,
-          holdDuration: 1500 + Math.random() * 650,
-          fadeSpeed: 0.008 + Math.random() * 0.014,
+          alpha: 0.54 + Math.random() * 0.22,
+          holdDuration: 1100 + Math.random() * 650,
+          fadeSpeed: 0.01 + Math.random() * 0.014,
           bornAt: now,
-          color: `hsla(${hue}, 95%, ${lightness}%, 0.88)`
+          color: `hsla(${hue}, 95%, ${lightness}%, 0.9)`
         });
       }
 
@@ -268,6 +279,24 @@
     const totalLetters = 170;
     let currentCount = 0;
     let frame = 0;
+
+    let ringBoostUntil = 0;
+    let ringCelebrationTimer = null;
+
+    function triggerRingBackgroundPulse(durationMs = 6000) {
+      const now = performance.now();
+      ringBoostUntil = now + durationMs;
+      document.body.classList.add('ring-celebration');
+
+      if (ringCelebrationTimer) {
+        clearTimeout(ringCelebrationTimer);
+      }
+
+      ringCelebrationTimer = setTimeout(() => {
+        document.body.classList.remove('ring-celebration');
+        ringCelebrationTimer = null;
+      }, durationMs);
+    }
 
     function getHeartPoint(angle, scale) {
       const x = 16 * Math.pow(Math.sin(angle), 3);
@@ -318,9 +347,14 @@
       ctx.clearRect(0, 0, width, height);
       frame++;
 
+      const now = performance.now();
+      const boostFactor = now < ringBoostUntil
+        ? 1 + Math.min(1, (ringBoostUntil - now) / 6000) * 0.85
+        : 1;
+
       for (let i = 0; i < floatingHearts.length; i++) {
         const h = floatingHearts[i];
-        h.y -= h.speedY;
+        h.y -= h.speedY * (1 + (boostFactor - 1) * 0.65);
         h.x += h.speedX + Math.sin(frame * 0.02 + h.swayOffset) * 0.35;
 
         if (h.y < -25) {
@@ -328,7 +362,13 @@
         }
 
         const color = `hsl(${h.hue}, 90%, 68%)`;
-        drawMiniHeart(h.x, h.y, h.size, color, h.alpha);
+        drawMiniHeart(
+          h.x,
+          h.y,
+          h.size * (1 + (boostFactor - 1) * 0.12),
+          color,
+          Math.min(0.9, h.alpha * (1 + (boostFactor - 1) * 0.25))
+        );
       }
 
       if (currentCount < totalLetters) {
@@ -336,7 +376,9 @@
       }
 
       const baseScale = Math.min(width, height) / 27;
-      const pulse = currentCount >= totalLetters ? Math.sin(frame * 0.05) * 0.75 : 0;
+      const pulseSpeed = 0.05 * boostFactor;
+      const pulseAmp = 0.75 * boostFactor;
+      const pulse = currentCount >= totalLetters ? Math.sin(frame * pulseSpeed) * pulseAmp : 0;
       const scale = baseScale + pulse;
       const letterSize = Math.max(15, Math.min(width, height) / 42);
 
@@ -350,7 +392,7 @@
         drawLetterM(pos.x, pos.y, letterSize, color, 1, tilt);
       }
 
-      const symbolPulse = 1 + (currentCount >= totalLetters ? Math.sin(frame * 0.05) * 0.04 : 0);
+      const symbolPulse = 1 + (currentCount >= totalLetters ? Math.sin(frame * pulseSpeed) * (0.04 * boostFactor) : 0);
       drawCenterSymbol(symbolPulse);
 
       requestAnimationFrame(animateHeart);
@@ -475,6 +517,7 @@
     let isRingBoxOpened = false;
 
     const contentBox = document.getElementById('contentBox');
+    const storyProgressBar = document.getElementById('storyProgressBar');
     const stepDots = document.getElementById('stepDots');
     const contentTitle = document.getElementById('contentTitle');
     const ringBoxFullArea = document.getElementById('ringBoxFullArea');
@@ -482,6 +525,9 @@
     const finalRingMessage = document.getElementById('finalRingMessage');
     const contentImage = document.getElementById('contentImage');
     const contentBody = document.getElementById('contentBody');
+
+    const prevBoxBtn = document.getElementById('prevBoxBtn');
+    const nextBoxBtn = document.getElementById('nextBoxBtn');
 
     const finalActions = document.getElementById('finalActions');
     const callActionLink = document.getElementById('callActionLink');
@@ -491,10 +537,19 @@
     const sendWaLink = document.getElementById('sendWaLink');
 
     const CALL_URL = 'tel:+201042185814';
+    const WHATSAPP_PHONE = ''; // مثال: '201042185814' لتعبئة الرسالة تلقائياً في واتساب
     const WHATSAPP_URL = 'https://wa.me/message/6VD4YBDBNQN4M1';
 
     function getWhatsappTargetUrl() {
       const typedText = whatsappMessageInput ? whatsappMessageInput.value.trim() : '';
+      const cleanPhone = WHATSAPP_PHONE.replace(/\D/g, '');
+
+      if (cleanPhone) {
+        return typedText
+          ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(typedText)}`
+          : `https://wa.me/${cleanPhone}`;
+      }
+
       if (!typedText) return WHATSAPP_URL;
       const separator = WHATSAPP_URL.includes('?') ? '&' : '?';
       return `${WHATSAPP_URL}${separator}text=${encodeURIComponent(typedText)}`;
@@ -522,6 +577,25 @@
       dots.forEach((dot, idx) => {
         dot.classList.toggle('is-active', idx === itemIndex);
       });
+
+      if (storyProgressBar) {
+        const pct = ((itemIndex + 1) / itemsList.length) * 100;
+        storyProgressBar.style.width = `${pct}%`;
+      }
+    }
+
+    function syncNavState() {
+      if (prevBoxBtn) {
+        const isFirst = itemIndex === 0;
+        prevBoxBtn.disabled = isFirst;
+        prevBoxBtn.classList.toggle('is-disabled', isFirst);
+        prevBoxBtn.setAttribute('aria-disabled', String(isFirst));
+      }
+
+      if (nextBoxBtn) {
+        const nearFinale = itemIndex === itemsList.length - 3 || itemIndex === itemsList.length - 2;
+        nextBoxBtn.classList.toggle('is-near-finale', nearFinale);
+      }
     }
 
     function syncFinalPageState(item) {
@@ -565,7 +639,9 @@
       }
 
       if (item.src) {
+        contentImage.classList.add('is-hidden');
         contentImage.src = item.src;
+        void contentImage.offsetWidth;
         contentImage.classList.remove('is-hidden');
       } else {
         contentImage.removeAttribute('src');
@@ -574,15 +650,24 @@
 
       if (!item.isFinalPage) {
         isRingBoxOpened = false;
+        ringBoostUntil = 0;
+        document.body.classList.remove('ring-celebration');
+        if (ringCelebrationTimer) {
+          clearTimeout(ringCelebrationTimer);
+          ringCelebrationTimer = null;
+        }
       }
 
       syncFinalPageState(item);
       updateStepDots();
+      syncNavState();
     }
 
-    function navigateTo(nextIndex) {
+    function navigateTo(nextIndex, burstCount = 26) {
       if (!contentBox) return;
-      itemIndex = (nextIndex + itemsList.length) % itemsList.length;
+      if (nextIndex < 0) return;
+      itemIndex = nextIndex % itemsList.length;
+      triggerRingSoftHeartsBurst(burstCount);
       contentBox.classList.add('is-switching');
 
       setTimeout(() => {
@@ -596,15 +681,23 @@
         if (isRingBoxOpened) return;
         isRingBoxOpened = true;
         syncFinalPageState(itemsList[itemIndex]);
-        triggerRingSoftHeartsBurst();
+        triggerRingSoftHeartsBurst(48);
+        triggerRingBackgroundPulse(6000);
       });
     }
 
-    const rightEdgeBtn = document.getElementById('rightEdgeBtn');
-    if (rightEdgeBtn) {
-      rightEdgeBtn.addEventListener('click', (e) => {
+    if (prevBoxBtn) {
+      prevBoxBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        navigateTo(itemIndex + 1);
+        if (itemIndex === 0) return;
+        navigateTo(itemIndex - 1, 18);
+      });
+    }
+
+    if (nextBoxBtn) {
+      nextBoxBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        navigateTo(itemIndex + 1, 32);
       });
     }
 
@@ -626,9 +719,9 @@
 
         if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.3) {
           if (dx < 0) {
-            navigateTo(itemIndex + 1);
-          } else {
-            navigateTo(itemIndex - 1);
+            navigateTo(itemIndex + 1, 24);
+          } else if (itemIndex > 0) {
+            navigateTo(itemIndex - 1, 18);
           }
         }
       }, { passive: true });
@@ -660,10 +753,18 @@
     }
 
     if (sendWaLink) {
-      sendWaLink.addEventListener('click', (e) => {
+      sendWaLink.addEventListener('click', async (e) => {
         e.preventDefault();
+        const typedText = whatsappMessageInput ? whatsappMessageInput.value.trim() : '';
         const targetUrl = getWhatsappTargetUrl();
         sendWaLink.href = targetUrl;
+
+        if (!WHATSAPP_PHONE.replace(/\D/g, '') && typedText && navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(typedText);
+          } catch (_) {}
+        }
+
         const opened = window.open(targetUrl, '_blank', 'noopener,noreferrer');
         if (!opened) {
           window.location.href = targetUrl;
