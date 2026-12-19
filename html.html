@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>m&amp;m | بداية عام جديد</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,700;1,700&family=Cairo:wght@400;600;700&family=Playfair+Display:ital,wght@0,700;1,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css.css">
+</head>
+<body>
+  <!-- أغنية خلفية مخفية تشتغل تلقائياً -->
+  <audio id="bgMusic" src="Hh.mp3" autoplay loop preload="auto"></audio>
+
+  <!-- خلفية القلوب الصغيرة + القلب الكبير بحروف m وجواه M♥︎ -->
+  <canvas id="heartCanvas"></canvas>
+
+  <!-- طبقة القلوب المغوشة عند فتح الخاتم وتختفي تدريجياً -->
+  <canvas id="ringOverlayCanvas"></canvas>
+
+  <!-- شاشة الباسورد -->
+  <section id="lockScreen" class="lock-screen">
+    <div class="lock-card">
+      <div class="lock-badge">m&amp;m</div>
+      <h2>افتحي الباب.. وسامحيني</h2>
+      <p>رسالة مخبأة لقلبٍ لا يشبهه أحد.. اكتبي رمزنا للدخول</p>
+
+      <div class="input-group">
+        <input
+          type="text"
+          id="passwordInput"
+          placeholder="اكتبي m&amp;m.. وابدئي"
+          autocomplete="off"
+        >
+        <button id="unlockBtn" type="button">افتحي قلبي</button>
+      </div>
+
+      <span id="errorMsg" class="error-msg"></span>
+    </div>
+  </section>
+
+  <!-- المحتوى الرئيسي بعد كتابة الباسورد -->
+  <main id="mainContent" class="main-content is-hidden">
+    <div id="contentBox" class="content-box">
+      <div id="stepDots" class="step-dots" aria-hidden="true"></div>
+      <div class="initials">m&amp;m</div>
+      <h1 id="contentTitle" class="content-title">بداية جديدة من القلب</h1>
+
+      <!-- علبة الخاتم في الصفحة الأخيرة واخدة المساحة كلها -->
+      <div id="ringBoxFullArea" class="ring-box-full-area is-hidden">
+        <button id="ringBoxFullBtn" class="ring-box-full-btn" type="button" aria-label="افتحي العلبة">
+          <div class="full-box-lid">
+            <span class="full-box-ribbon">🎀</span>
+            <span id="ringBoxLabel" class="full-box-cta">خطوتنا الجاية</span>
+          </div>
+
+          <div class="full-box-interior">
+            <div class="full-ring-showcase">
+              <span class="full-ring-gem">💎</span>
+              <span class="full-ring-icon">💍</span>
+            </div>
+
+            <p id="finalRingMessage" class="content-body"></p>
+          </div>
+        </button>
+
+        <!-- لينكات المكالمة والواتساب وصندوق الكتابة مستقلة تماماً -->
+        <div id="finalActions" class="final-actions is-hidden">
+          <div class="action-links">
+            <a id="callActionLink" class="action-btn call-btn" href="tel:+201042185814">
+              📞 اتصلي بيا دلوقتي
+            </a>
+            <a id="openWaLink" class="action-btn whatsapp-btn" href="#wa-box">
+              💬 ابعتيلي رسالة واتساب
+            </a>
+          </div>
+
+          <div id="whatsappComposer" class="whatsapp-composer is-hidden">
+            <label for="whatsappMessageInput" class="composer-label">اكتبي رسالتك هنا:</label>
+            <textarea
+              id="whatsappMessageInput"
+              rows="3"
+              placeholder="اكتبي اللي في قلبك..."
+            ></textarea>
+            <a
+              id="sendWaLink"
+              class="send-wa-btn"
+              href="https://wa.me/message/6VD4YBDBNQN4M1"
+              rel="noopener noreferrer"
+            >
+              إرسال على واتساب
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <img id="contentImage" class="content-image is-hidden" src="IMG-1.jpg" alt="صورة من ذكرياتنا">
+      <p id="contentBody" class="content-body"></p>
+    </div>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('heartCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const overlayCanvas = document.getElementById('ringOverlayCanvas');
+    const overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d') : null;
+
+    let width = 0;
+    let height = 0;
+
+    // قلوب صغيرة كتير بتتحرك في الخلفية
+    const floatingHearts = [];
+    const floatingCount = 65;
+
+    // قلوب مغوشة تطلع أول ما الخاتم يتفتح لمدة ~ثانيتين ثم تختفي واحدة واحدة
+    const softBlurHearts = [];
+    let overlayAnimId = null;
+
+    function createFloatingHeart(randomY = true) {
+      return {
+        x: Math.random() * (width || window.innerWidth),
+        y: randomY ? Math.random() * (height || window.innerHeight) : (height || window.innerHeight) + 20,
+        size: 8 + Math.random() * 14,
+        speedY: 0.45 + Math.random() * 1.15,
+        speedX: (Math.random() - 0.5) * 0.6,
+        swayOffset: Math.random() * Math.PI * 2,
+        alpha: 0.22 + Math.random() * 0.45,
+        hue: 325 + Math.random() * 25
+      };
+    }
+
+    function resizeCanvas() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+      if (overlayCanvas) {
+        overlayCanvas.width = width;
+        overlayCanvas.height = height;
+      }
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    for (let i = 0; i < floatingCount; i++) {
+      floatingHearts.push(createFloatingHeart(true));
+    }
+
+    function traceHeartPath(targetCtx, size) {
+      targetCtx.beginPath();
+      const topCurveHeight = size * 0.3;
+      targetCtx.moveTo(0, topCurveHeight);
+      targetCtx.bezierCurveTo(0, 0, -size / 2, 0, -size / 2, topCurveHeight);
+      targetCtx.bezierCurveTo(-size / 2, (size + topCurveHeight) / 2, 0, (size + topCurveHeight) / 1.4, 0, size);
+      targetCtx.bezierCurveTo(0, (size + topCurveHeight) / 1.4, size / 2, (size + topCurveHeight) / 2, size / 2, topCurveHeight);
+      targetCtx.bezierCurveTo(size / 2, 0, 0, 0, 0, topCurveHeight);
+      targetCtx.closePath();
+    }
+
+    function drawMiniHeart(x, y, size, color, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8;
+      traceHeartPath(ctx, size);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawSoftBlurHeart(h) {
+      if (!overlayCtx || h.alpha <= 0.005) return;
+      overlayCtx.save();
+      overlayCtx.translate(h.x, h.y);
+      overlayCtx.rotate(h.rotation);
+      overlayCtx.globalAlpha = Math.max(0, Math.min(0.72, h.alpha));
+      overlayCtx.filter = `blur(${h.blur}px)`;
+      overlayCtx.fillStyle = h.color;
+      traceHeartPath(overlayCtx, h.size);
+      overlayCtx.fill();
+      overlayCtx.restore();
+    }
+
+    function animateSoftBlurHearts() {
+      if (!overlayCtx) return;
+      overlayCtx.clearRect(0, 0, width, height);
+
+      const now = performance.now();
+      let hasAlive = false;
+
+      for (let i = 0; i < softBlurHearts.length; i++) {
+        const h = softBlurHearts[i];
+        const elapsed = now - h.bornAt;
+
+        h.y += h.vy;
+        h.x += h.vx + Math.sin(elapsed * 0.004 + h.phase) * 0.65;
+        h.rotation += h.vRot;
+
+        if (elapsed > h.holdDuration) {
+          h.alpha -= h.fadeSpeed;
+        }
+
+        if (h.alpha > 0.01) {
+          hasAlive = true;
+          drawSoftBlurHeart(h);
+        }
+      }
+
+      if (hasAlive) {
+        overlayAnimId = requestAnimationFrame(animateSoftBlurHearts);
+      } else {
+        softBlurHearts.length = 0;
+        overlayCtx.clearRect(0, 0, width, height);
+        overlayAnimId = null;
+      }
+    }
+
+    function triggerRingSoftHeartsBurst() {
+      if (!overlayCtx) return;
+      softBlurHearts.length = 0;
+      if (overlayAnimId) {
+        cancelAnimationFrame(overlayAnimId);
+        overlayAnimId = null;
+      }
+
+      const w = width || window.innerWidth;
+      const h = height || window.innerHeight;
+      const now = performance.now();
+      const total = 48;
+
+      for (let i = 0; i < total; i++) {
+        const hue = 328 + Math.random() * 26;
+        const lightness = 66 + Math.random() * 18;
+        softBlurHearts.push({
+          x: w * (0.12 + Math.random() * 0.76),
+          y: h * (0.18 + Math.random() * 0.64),
+          vx: (Math.random() - 0.5) * 1.4,
+          vy: -0.5 - Math.random() * 1.3,
+          size: 26 + Math.random() * 34,
+          blur: 3.5 + Math.random() * 4.5,
+          rotation: (Math.random() - 0.5) * 0.5,
+          vRot: (Math.random() - 0.5) * 0.008,
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.52 + Math.random() * 0.22,
+          holdDuration: 1500 + Math.random() * 650,
+          fadeSpeed: 0.008 + Math.random() * 0.014,
+          bornAt: now,
+          color: `hsla(${hue}, 95%, ${lightness}%, 0.88)`
+        });
+      }
+
+      animateSoftBlurHearts();
+    }
+
+    // إعدادات القلب الكبير بحروف m وجواه M♥︎
+    const totalLetters = 170;
+    let currentCount = 0;
+    let frame = 0;
+
+    function getHeartPoint(angle, scale) {
+      const x = 16 * Math.pow(Math.sin(angle), 3);
+      const y = -(
+        13 * Math.cos(angle) -
+        5 * Math.cos(2 * angle) -
+        2 * Math.cos(3 * angle) -
+        Math.cos(4 * angle)
+      );
+      return {
+        x: width / 2 + x * scale,
+        y: height / 2 + y * scale
+      };
+    }
+
+    function drawLetterM(x, y, fontSize, color, alpha, rotation) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rotation);
+      ctx.globalAlpha = alpha;
+      ctx.font = `italic 700 ${fontSize}px "Playfair Display", serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 14;
+      ctx.fillText('m', 0, 0);
+      ctx.restore();
+    }
+
+    function drawCenterSymbol(pulseScale) {
+      ctx.save();
+      ctx.translate(width / 2, height / 2);
+      ctx.scale(pulseScale, pulseScale);
+
+      const symbolSize = Math.max(44, Math.min(width, height) / 9);
+      ctx.font = `italic 700 ${symbolSize}px "Playfair Display", serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffd1e6';
+      ctx.shadowColor = '#ff2e93';
+      ctx.shadowBlur = 24;
+      ctx.fillText('M♥︎', 0, 0);
+      ctx.restore();
+    }
+
+    function animateHeart() {
+      ctx.clearRect(0, 0, width, height);
+      frame++;
+
+      for (let i = 0; i < floatingHearts.length; i++) {
+        const h = floatingHearts[i];
+        h.y -= h.speedY;
+        h.x += h.speedX + Math.sin(frame * 0.02 + h.swayOffset) * 0.35;
+
+        if (h.y < -25) {
+          floatingHearts[i] = createFloatingHeart(false);
+        }
+
+        const color = `hsl(${h.hue}, 90%, 68%)`;
+        drawMiniHeart(h.x, h.y, h.size, color, h.alpha);
+      }
+
+      if (currentCount < totalLetters) {
+        currentCount = Math.min(totalLetters, currentCount + 2);
+      }
+
+      const baseScale = Math.min(width, height) / 27;
+      const pulse = currentCount >= totalLetters ? Math.sin(frame * 0.05) * 0.75 : 0;
+      const scale = baseScale + pulse;
+      const letterSize = Math.max(15, Math.min(width, height) / 42);
+
+      for (let i = 0; i < currentCount; i++) {
+        const angle = (i / totalLetters) * Math.PI * 2;
+        const pos = getHeartPoint(angle, scale);
+        const tilt = Math.cos(angle) * 0.35;
+        const hue = 335 + Math.sin(i * 0.1 + frame * 0.02) * 15;
+        const color = `hsl(${hue}, 95%, 70%)`;
+
+        drawLetterM(pos.x, pos.y, letterSize, color, 1, tilt);
+      }
+
+      const symbolPulse = 1 + (currentCount >= totalLetters ? Math.sin(frame * 0.05) * 0.04 : 0);
+      drawCenterSymbol(symbolPulse);
+
+      requestAnimationFrame(animateHeart);
+    }
+
+    animateHeart();
+
+    // تشغيل الأغنية المخفية لوحدها في الخلفية
+    const bgMusic = document.getElementById('bgMusic');
+
+    function playBackgroundMusic() {
+      if (!bgMusic) return;
+      bgMusic.volume = 0.8;
+      bgMusic.play().catch(() => {
+        const unlockAudioOnInteract = () => {
+          bgMusic.play().catch(() => {});
+          document.removeEventListener('pointerdown', unlockAudioOnInteract);
+          document.removeEventListener('keydown', unlockAudioOnInteract);
+        };
+        document.addEventListener('pointerdown', unlockAudioOnInteract, { once: true });
+        document.addEventListener('keydown', unlockAudioOnInteract, { once: true });
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', playBackgroundMusic);
+
+    // منطق فتح المحتوى بالباسورد (يقبل كابيتال أو سمول عادي)
+    const SECRET_CODE = 'm&m';
+
+    const passwordInput = document.getElementById('passwordInput');
+    const unlockBtn = document.getElementById('unlockBtn');
+    const lockScreen = document.getElementById('lockScreen');
+    const lockCard = document.querySelector('.lock-card');
+    const mainContent = document.getElementById('mainContent');
+    const errorMsg = document.getElementById('errorMsg');
+
+    function checkPassword() {
+      if (!passwordInput || !lockScreen || !mainContent) return;
+
+      const value = passwordInput.value.trim().toLowerCase();
+
+      if (value === SECRET_CODE) {
+        if (errorMsg) errorMsg.textContent = '';
+        playBackgroundMusic();
+        document.body.classList.add('is-unlocked');
+        lockScreen.classList.add('is-hidden');
+        mainContent.classList.remove('is-hidden');
+      } else {
+        if (errorMsg) {
+          errorMsg.textContent = 'الرمز غير صحيح.. اكتبي m&m';
+        }
+        passwordInput.value = '';
+        passwordInput.focus();
+
+        if (lockCard) {
+          lockCard.classList.remove('shake');
+          void lockCard.offsetWidth;
+          lockCard.classList.add('shake');
+        }
+      }
+    }
+
+    if (unlockBtn) {
+      unlockBtn.addEventListener('click', checkPassword);
+    }
+
+    if (passwordInput) {
+      passwordInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          checkPassword();
+        }
+      });
+    }
+
+    // المحتوى: رسالة البداية + 5 صور + صفحة رقم 7 (الرسالة الدافية) + الصفحة الأخيرة (رقم 8)
+    const itemsList = [
+      {
+        title: 'بداية جديدة من القلب',
+        src: '',
+        body: 'مهما حصل بيننا، مكانتك جوه قلبي عمرها ما اتغيرت.. جاي مع بداية سنة جديدة أقولك أنا آسف على أي زعل أو تقصير، ومحتاج منك فرصة واحدة بس نصلح بيها كل حاجة ونبدأ من جديد بهدوء وحب. ❤️✨'
+      },
+      {
+        title: '',
+        src: 'IMG-1.jpg',
+        body: 'فاكرة لما قولت لك إنك أجمل بنت في الفستان ده، وإنتِ ضحكتي وفكرتيني بتريق؟ بجد من قلبي مش شايف أجمل ولا أرق منك يا عمري إنتِ. 🤎😊'
+      },
+      {
+        title: '',
+        src: 'IMG-2.jpg',
+        body: 'صحيت من النوم يومها على أجمل صورة ممكن تفتح عليها عين.. عيونك سحرتني وجمالك خطف قلبي من أول لحظة، ومن يومها وإنتِ أجمل حاجة دخلت حياتي. ✨👀💕'
+      },
+      {
+        title: '',
+        src: 'IMG-3.jpg',
+        body: 'كنت أعمى يوم ما قولت لك مأفورة في الميكب.. الحقيقة إن عمري ما شوفت أجمل منك، وذوقك في كل حاجة دايماً بيعجبني. 🤍🌙✨'
+      },
+      {
+        title: '',
+        src: 'IMG-4.jpg',
+        body: 'مقولتش لك وقتها بس الصورة دي خلتني أحس إنك مستنياني إنتِ وابننا في البيت.. دفء وحنية مقدرتش أوصفهم لك. 🏡🤍🥹'
+      },
+      {
+        title: '',
+        src: 'IMG-5.jpg',
+        body: 'من يوم ما بعتّيلي الصورة دي واليوم ده بقى حلم جوايا بتمنى من قلبي يتحقق.. وده السبب إن لسه بحاول وبتمسك بيكي، لأني بحبك بصدق ونفسي نعيش اللحظة دي سوا بجد. 💍🤍🙏✨'
+      },
+      {
+        title: 'نبدأ من جديد على نضافة',
+        src: '',
+        body: 'من الآخر كده، مهما حصل بيننا أنا قلبي مش بيعرف يرتاح غير معاكي.. نفسي نسيب الماضي بكل اللي فيه ورا ضهرنا، ونضحك من قلبنا من تاني، ونبدأ من جديد على نضافة وهدوء وراحة بال. 🤍🌷✨'
+      },
+      {
+        title: 'فرصة جديدة.. من غير ماضي',
+        src: '',
+        isFinalPage: true,
+        body: 'أنا آسف من كل قلبي على أي لحظة وجعتك فيها أو قصّرت معاكي.. خلينا نسيب الماضي ورا ضهرنا بكل اللي فيه، وندي لبعض فرصة جديدة نضيفة مليانة حنية وأمان وراحة بال. 🤍🌷✨'
+      }
+    ];
+
+    let itemIndex = 0;
+    let isRingBoxOpened = false;
+
+    const contentBox = document.getElementById('contentBox');
+    const stepDots = document.getElementById('stepDots');
+    const contentTitle = document.getElementById('contentTitle');
+    const ringBoxFullArea = document.getElementById('ringBoxFullArea');
+    const ringBoxFullBtn = document.getElementById('ringBoxFullBtn');
+    const finalRingMessage = document.getElementById('finalRingMessage');
+    const contentImage = document.getElementById('contentImage');
+    const contentBody = document.getElementById('contentBody');
+
+    const finalActions = document.getElementById('finalActions');
+    const callActionLink = document.getElementById('callActionLink');
+    const openWaLink = document.getElementById('openWaLink');
+    const whatsappComposer = document.getElementById('whatsappComposer');
+    const whatsappMessageInput = document.getElementById('whatsappMessageInput');
+    const sendWaLink = document.getElementById('sendWaLink');
+
+    const CALL_URL = 'tel:+201042185814';
+    const WHATSAPP_URL = 'https://wa.me/message/6VD4YBDBNQN4M1';
+
+    function getWhatsappTargetUrl() {
+      const typedText = whatsappMessageInput ? whatsappMessageInput.value.trim() : '';
+      if (!typedText) return WHATSAPP_URL;
+      const separator = WHATSAPP_URL.includes('?') ? '&' : '?';
+      return `${WHATSAPP_URL}${separator}text=${encodeURIComponent(typedText)}`;
+    }
+
+    function syncWhatsappHref() {
+      if (sendWaLink) {
+        sendWaLink.href = getWhatsappTargetUrl();
+      }
+    }
+
+    function buildStepDots() {
+      if (!stepDots) return;
+      stepDots.innerHTML = '';
+      itemsList.forEach((_, idx) => {
+        const dot = document.createElement('span');
+        dot.className = 'step-dot' + (idx === itemIndex ? ' is-active' : '');
+        stepDots.appendChild(dot);
+      });
+    }
+
+    function updateStepDots() {
+      if (!stepDots) return;
+      const dots = stepDots.querySelectorAll('.step-dot');
+      dots.forEach((dot, idx) => {
+        dot.classList.toggle('is-active', idx === itemIndex);
+      });
+    }
+
+    function syncFinalPageState(item) {
+      const isFinal = Boolean(item.isFinalPage);
+
+      if (ringBoxFullArea) {
+        ringBoxFullArea.classList.toggle('is-hidden', !isFinal);
+      }
+
+      if (ringBoxFullBtn) {
+        ringBoxFullBtn.classList.toggle('is-open', isFinal && isRingBoxOpened);
+      }
+
+      if (finalRingMessage) {
+        finalRingMessage.textContent = isFinal ? item.body : '';
+      }
+
+      if (finalActions) {
+        finalActions.classList.toggle('is-hidden', !(isFinal && isRingBoxOpened));
+      }
+
+      if (contentBody) {
+        contentBody.classList.toggle('is-hidden', isFinal);
+        contentBody.textContent = isFinal ? '' : item.body;
+      }
+
+      if ((!isFinal || !isRingBoxOpened) && whatsappComposer) {
+        whatsappComposer.classList.add('is-hidden');
+      }
+    }
+
+    function renderItem(index) {
+      const item = itemsList[index];
+
+      if (item.title) {
+        contentTitle.textContent = item.title;
+        contentTitle.style.display = 'block';
+      } else {
+        contentTitle.textContent = '';
+        contentTitle.style.display = 'none';
+      }
+
+      if (item.src) {
+        contentImage.src = item.src;
+        contentImage.classList.remove('is-hidden');
+      } else {
+        contentImage.removeAttribute('src');
+        contentImage.classList.add('is-hidden');
+      }
+
+      if (!item.isFinalPage) {
+        isRingBoxOpened = false;
+      }
+
+      syncFinalPageState(item);
+      updateStepDots();
+    }
+
+    function navigateTo(nextIndex) {
+      if (!contentBox) return;
+      itemIndex = (nextIndex + itemsList.length) % itemsList.length;
+      contentBox.classList.add('is-switching');
+
+      setTimeout(() => {
+        renderItem(itemIndex);
+        contentBox.classList.remove('is-switching');
+      }, 240);
+    }
+
+    if (ringBoxFullBtn) {
+      ringBoxFullBtn.addEventListener('click', () => {
+        if (isRingBoxOpened) return;
+        isRingBoxOpened = true;
+        syncFinalPageState(itemsList[itemIndex]);
+        triggerRingSoftHeartsBurst();
+      });
+    }
+
+    // تحريك الصفحات بالإيد (Swipe يمين وشمال) من غير أسهم
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    if (contentBox) {
+      contentBox.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length === 0) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }, { passive: true });
+
+      contentBox.addEventListener('touchend', (e) => {
+        if (!e.changedTouches || e.changedTouches.length === 0) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+
+        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          if (dx < 0) {
+            navigateTo(itemIndex + 1);
+          } else {
+            navigateTo(itemIndex - 1);
+          }
+        }
+      }, { passive: true });
+    }
+
+    buildStepDots();
+    renderItem(itemIndex);
+    syncWhatsappHref();
+
+    if (callActionLink) {
+      callActionLink.href = CALL_URL;
+      callActionLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.location.href = CALL_URL;
+      });
+    }
+
+    if (openWaLink && whatsappComposer && whatsappMessageInput) {
+      openWaLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        whatsappComposer.classList.remove('is-hidden');
+        whatsappMessageInput.focus();
+      });
+    }
+
+    if (whatsappMessageInput) {
+      whatsappMessageInput.addEventListener('input', syncWhatsappHref);
+    }
+
+    if (sendWaLink) {
+      sendWaLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        const targetUrl = getWhatsappTargetUrl();
+        sendWaLink.href = targetUrl;
+        const opened = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) {
+          window.location.href = targetUrl;
+        }
+      });
+    }
+  </script>
+</body>
+</html>
