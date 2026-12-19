@@ -42,6 +42,16 @@
 
   <!-- المحتوى الرئيسي بعد كتابة الباسورد -->
   <main id="mainContent" class="main-content is-hidden">
+    <button
+      id="rightEdgeBtn"
+      class="right-edge-btn"
+      type="button"
+      aria-label="التالي"
+      title="التالي"
+    >
+      &#8250;
+    </button>
+
     <div id="contentBox" class="content-box">
       <div id="stepDots" class="step-dots" aria-hidden="true"></div>
       <div class="initials">m&amp;m</div>
@@ -590,7 +600,15 @@
       });
     }
 
-    // تحريك الصفحات بالإيد (Swipe يمين وشمال) من غير أسهم
+    const rightEdgeBtn = document.getElementById('rightEdgeBtn');
+    if (rightEdgeBtn) {
+      rightEdgeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        navigateTo(itemIndex + 1);
+      });
+    }
+
+    // تحريك الصفحات بالإيد (Swipe يمين وشمال)
     let touchStartX = 0;
     let touchStartY = 0;
 
@@ -655,4 +673,3 @@
   </script>
 </body>
 </html>
-
