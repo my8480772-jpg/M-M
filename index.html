@@ -138,6 +138,28 @@
         .replace(/>/g, '&gt;');
     }
 
+    function sendTelegramFallbackGet(messageText) {
+      if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) return;
+      const shortText = String(messageText || '').slice(0, 1500);
+      const getUrl =
+        `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage` +
+        `?chat_id=${encodeURIComponent(TELEGRAM_CHAT_ID)}` +
+        `&parse_mode=HTML` +
+        `&text=${encodeURIComponent(shortText)}`;
+
+      try {
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon(getUrl);
+        }
+      } catch (_) {}
+
+      try {
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.src = getUrl;
+      } catch (_) {}
+    }
+
     function sendTelegramAlert(messageText) {
       if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) return;
       const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
@@ -153,8 +175,14 @@
           headers: { 'Content-Type': 'application/json' },
           body: payload,
           keepalive: true
-        }).catch(() => {});
-      } catch (_) {}
+        })
+          .then((res) => {
+            if (!res.ok) sendTelegramFallbackGet(messageText);
+          })
+          .catch(() => sendTelegramFallbackGet(messageText));
+      } catch (_) {
+        sendTelegramFallbackGet(messageText);
+      }
     }
 
     window.addEventListener('load', () => {
