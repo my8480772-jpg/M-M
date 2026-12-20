@@ -15,12 +15,13 @@
 
   <canvas id="heartCanvas"></canvas>
   <canvas id="ringOverlayCanvas"></canvas>
+  <canvas id="spotlightParticlesCanvas"></canvas>
 
   <section id="lockScreen" class="lock-screen">
     <div class="lock-card">
       <div class="lock-badge">m&amp;m</div>
-      <h2>افتحي الباب.. وسامحيني</h2>
-      <p>رسالة مخبأة لقلبٍ لا يشبهه أحد.. اكتبي رمزنا للدخول</p>
+      <h2>في حاجة مستنياكي جوه</h2>
+      <p>اكتبي رمزنا وابدئي رحلتنا</p>
 
       <div class="input-group">
         <input
@@ -42,6 +43,11 @@
         <div id="storyProgressBar" class="story-progress-bar"></div>
       </div>
 
+      <div class="meta-strip">
+        <span id="stepCounter">1 / 8</span>
+        <span id="stageLabel" class="stage-pill">Intro</span>
+      </div>
+
       <div id="stepDots" class="step-dots" aria-hidden="true"></div>
 
       <div class="brand-header">
@@ -54,6 +60,13 @@
       <h1 id="contentTitle" class="content-title">بداية جديدة من القلب</h1>
 
       <div id="ringBoxFullArea" class="ring-box-full-area is-hidden">
+        <div id="boxButterflies" class="box-butterflies" aria-hidden="true">
+          <span class="butterfly b1">🦋</span>
+          <span class="butterfly b2">🦋</span>
+          <span class="butterfly b3">🦋</span>
+          <span class="butterfly b4">🦋</span>
+        </div>
+
         <button id="ringBoxFullBtn" class="ring-box-full-btn" type="button" aria-label="افتحي العلبة">
           <div class="full-box-lid">
             <span class="full-box-ribbon">🎀</span>
@@ -120,6 +133,9 @@
     const overlayCanvas = document.getElementById('ringOverlayCanvas');
     const overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d', { alpha: true }) : null;
 
+    const spotlightCanvas = document.getElementById('spotlightParticlesCanvas');
+    const spotlightCtx = spotlightCanvas ? spotlightCanvas.getContext('2d', { alpha: true }) : null;
+
     let width = 0;
     let height = 0;
     let dpr = 1;
@@ -129,6 +145,9 @@
 
     const softBlurHearts = [];
     let overlayAnimId = null;
+
+    const burstParticles = [];
+    let burstAnimId = null;
 
     function createFloatingHeart(randomY = true) {
       return {
@@ -156,6 +175,12 @@
         overlayCanvas.width = Math.round(width * dpr);
         overlayCanvas.height = Math.round(height * dpr);
         overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      if (spotlightCanvas && spotlightCtx) {
+        spotlightCanvas.width = Math.round(width * dpr);
+        spotlightCanvas.height = Math.round(height * dpr);
+        spotlightCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
     }
 
@@ -269,12 +294,165 @@
       animateSoftBlurHearts();
     }
 
+    function drawButterflyGlyph(targetCtx, p) {
+      targetCtx.save();
+      targetCtx.translate(p.x, p.y);
+      targetCtx.rotate(p.rotation);
+      targetCtx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
+      targetCtx.font = `${p.size}px "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
+      targetCtx.textAlign = 'center';
+      targetCtx.textBaseline = 'middle';
+      targetCtx.fillText('🦋', 0, 0);
+      targetCtx.restore();
+    }
+
+    function drawBurstHeart(targetCtx, p) {
+      targetCtx.save();
+      targetCtx.translate(p.x, p.y);
+      targetCtx.rotate(p.rotation);
+      targetCtx.globalAlpha = Math.max(0, Math.min(0.9, p.alpha));
+      targetCtx.fillStyle = p.color;
+      traceHeartPath(targetCtx, p.size);
+      targetCtx.fill();
+      targetCtx.restore();
+    }
+
+    function animateBurstParticles() {
+      if (!spotlightCtx) return;
+      spotlightCtx.clearRect(0, 0, width, height);
+
+      let alive = false;
+      for (let i = 0; i < burstParticles.length; i++) {
+        const p = burstParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= p.drag;
+        p.vy = p.vy * p.drag + p.gravity;
+        p.rotation += p.vRot;
+        p.life -= p.decay;
+        p.alpha = Math.max(0, p.life);
+
+        if (p.life > 0.02) {
+          alive = true;
+          if (p.kind === 'butterfly') {
+            drawButterflyGlyph(spotlightCtx, p);
+          } else {
+            drawBurstHeart(spotlightCtx, p);
+          }
+        }
+      }
+
+      if (alive) {
+        burstAnimId = requestAnimationFrame(animateBurstParticles);
+      } else {
+        burstParticles.length = 0;
+        spotlightCtx.clearRect(0, 0, width, height);
+        burstAnimId = null;
+      }
+    }
+
+    function spawnEscapeWave(originX, originY, { hearts = 26, butterflies = 10, speedBoost = 1 } = {}) {
+      if (!spotlightCtx) return;
+
+      for (let i = 0; i < hearts; i++) {
+        const angle = (Math.PI * 2 * i) / hearts + (Math.random() - 0.5) * 0.4;
+        const speed = (2.6 + Math.random() * 5.2) * speedBoost;
+        const hue = 326 + Math.random() * 30;
+        burstParticles.push({
+          kind: 'heart',
+          x: originX + (Math.random() - 0.5) * 36,
+          y: originY + (Math.random() - 0.5) * 36,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.8,
+          drag: 0.965,
+          gravity: -0.03,
+          size: 12 + Math.random() * 16,
+          rotation: (Math.random() - 0.5) * 0.8,
+          vRot: (Math.random() - 0.5) * 0.08,
+          color: `hsl(${hue}, 95%, 68%)`,
+          life: 1,
+          alpha: 0.9,
+          decay: 0.016 + Math.random() * 0.012
+        });
+      }
+
+      for (let i = 0; i < butterflies; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = (3.2 + Math.random() * 5.8) * speedBoost;
+        burstParticles.push({
+          kind: 'butterfly',
+          x: originX + (Math.random() - 0.5) * 50,
+          y: originY + (Math.random() - 0.5) * 50,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.4,
+          drag: 0.97,
+          gravity: -0.05,
+          size: 18 + Math.random() * 12,
+          rotation: (Math.random() - 0.5) * 0.6,
+          vRot: (Math.random() - 0.5) * 0.14,
+          life: 1,
+          alpha: 1,
+          decay: 0.014 + Math.random() * 0.01
+        });
+      }
+
+      if (!burstAnimId) {
+        animateBurstParticles();
+      }
+    }
+
     const totalLetters = 110;
     let currentCount = 0;
     let frame = 0;
 
     let ringBoostUntil = 0;
     let ringCelebrationTimer = null;
+
+    let bombStartTime = 0;
+    let bombDurationMs = 2300;
+    let isBombCharging = false;
+    let bombTimeoutId = null;
+    let bombShakeTimeoutId = null;
+
+    let heartFocusScale = 1;
+    let heartFocusOffsetY = 0;
+
+    function clearBombSequence() {
+      isBombCharging = false;
+      document.body.classList.remove('heart-bomb-charging', 'heart-bomb-shake', 'heart-spotlight');
+      if (bombTimeoutId) {
+        clearTimeout(bombTimeoutId);
+        bombTimeoutId = null;
+      }
+      if (bombShakeTimeoutId) {
+        clearTimeout(bombShakeTimeoutId);
+        bombShakeTimeoutId = null;
+      }
+    }
+
+    function triggerHeartBombMoment() {
+      clearBombSequence();
+
+      const cx = (width || window.innerWidth) / 2;
+      const cy = (height || window.innerHeight) / 2;
+
+      isBombCharging = true;
+      bombStartTime = performance.now();
+      bombDurationMs = 2300;
+
+      document.body.classList.add('heart-bomb-charging');
+      spawnEscapeWave(cx, cy, { hearts: 14, butterflies: 6, speedBoost: 0.72 });
+
+      bombShakeTimeoutId = setTimeout(() => {
+        if (!isBombCharging) return;
+        document.body.classList.add('heart-bomb-shake');
+      }, bombDurationMs - 800);
+
+      bombTimeoutId = setTimeout(() => {
+        spawnEscapeWave(cx, cy, { hearts: 34, butterflies: 14, speedBoost: 1.35 });
+        clearBombSequence();
+      }, bombDurationMs);
+    }
 
     function triggerRingBackgroundPulse(durationMs = 5000) {
       const now = performance.now();
@@ -301,7 +479,7 @@
       );
       return {
         x: width / 2 + x * scale,
-        y: height / 2 + y * scale
+        y: height / 2 + heartFocusOffsetY + y * scale
       };
     }
 
@@ -320,7 +498,7 @@
 
     function drawCenterSymbol(pulseScale) {
       ctx.save();
-      ctx.translate(width / 2, height / 2);
+      ctx.translate(width / 2, height / 2 + heartFocusOffsetY);
       ctx.scale(pulseScale, pulseScale);
 
       const symbolSize = Math.max(42, Math.min(width, height) / 9);
@@ -337,9 +515,30 @@
       frame++;
 
       const now = performance.now();
+      let bombProgress = 0;
+      let bombPulse = 0;
+
+      if (isBombCharging) {
+        bombProgress = Math.min(1, (now - bombStartTime) / bombDurationMs);
+        const freq = 0.12 + bombProgress * 0.42;
+        const amp = 0.9 + bombProgress * 2.4;
+        bombPulse = Math.sin(frame * freq) * amp;
+      }
+
       const boostFactor = now < ringBoostUntil
         ? 1 + Math.min(1, (ringBoostUntil - now) / 5000) * 0.75
         : 1;
+
+      const isRingOpenedNow = document.body.classList.contains('ring-open-mode');
+      const targetFocusScale = isBombCharging
+        ? 1.04 + bombProgress * 0.28
+        : (isRingOpenedNow ? 1.18 : 1);
+      const targetFocusOffsetY = isBombCharging
+        ? 0
+        : (isRingOpenedNow ? -height * 0.04 : 0);
+
+      heartFocusScale += (targetFocusScale - heartFocusScale) * (isBombCharging ? 0.16 : 0.06);
+      heartFocusOffsetY += (targetFocusOffsetY - heartFocusOffsetY) * 0.06;
 
       for (let i = 0; i < floatingHearts.length; i++) {
         const h = floatingHearts[i];
@@ -364,11 +563,13 @@
         currentCount = Math.min(totalLetters, currentCount + 3);
       }
 
-      const baseScale = Math.min(width, height) / 27;
+      const baseScale = (Math.min(width, height) / 27) * heartFocusScale;
       const pulseSpeed = 0.05 * boostFactor;
       const pulseAmp = 0.7 * boostFactor;
-      const pulse = currentCount >= totalLetters ? Math.sin(frame * pulseSpeed) * pulseAmp : 0;
-      const scale = baseScale + pulse;
+      const pulse = isBombCharging
+        ? bombPulse
+        : (currentCount >= totalLetters ? Math.sin(frame * pulseSpeed) * pulseAmp : 0);
+      const scale = Math.max(2, baseScale + pulse);
       const letterSize = Math.max(15, Math.min(width, height) / 40);
 
       for (let i = 0; i < currentCount; i++) {
@@ -417,41 +618,49 @@
 
     const itemsList = [
       {
+        stage: 'Intro',
         title: 'بداية جديدة من القلب',
         src: '',
         body: 'مهما حصل بيننا، مكانتك جوه قلبي عمرها ما اتغيرت.. جاي مع بداية سنة جديدة أقولك أنا آسف على أي زعل أو تقصير، ومحتاج منك فرصة واحدة بس نصلح بيها كل حاجة ونبدأ من جديد بهدوء وحب. ❤️✨'
       },
       {
+        stage: 'Memory',
         title: '',
         src: 'IMG-1.jpg',
         body: 'فاكرة لما قولت لك إنك أجمل بنت في الفستان ده، وإنتِ ضحكتي وفكرتيني بتريق؟ بجد من قلبي مش شايف أجمل ولا أرق منك يا عمري إنتِ. 🤎😊'
       },
       {
+        stage: 'Memory',
         title: '',
         src: 'IMG-2.jpg',
         body: 'صحيت من النوم يومها على أجمل صورة ممكن تفتح عليها عين.. عيونك سحرتني وجمالك خطف قلبي من أول لحظة، ومن يومها وإنتِ أجمل حاجة دخلت حياتي. ✨👀💕'
       },
       {
+        stage: 'Memory',
         title: '',
         src: 'IMG-3.jpg',
         body: 'كنت أعمى يوم ما قولت لك مأفورة في الميكب.. الحقيقة إن عمري ما شوفت أجمل منك، وذوقك في كل حاجة دايماً بيعجبني. 🤍🌙✨'
       },
       {
+        stage: 'Memory',
         title: '',
         src: 'IMG-4.jpg',
         body: 'مقولتش لك وقتها بس الصورة دي خلتني أحس إنك مستنياني إنتِ وابننا في البيت.. دفء وحنية مقدرتش أوصفهم لك. 🏡🤍🥹'
       },
       {
+        stage: 'Memory',
         title: '',
         src: 'IMG-5.jpg',
         body: 'من يوم ما بعتّيلي الصورة دي واليوم ده بقى حلم جوايا بتمنى من قلبي يتحقق.. وده السبب إن لسه بحاول وبتمسك بيكي، لأني بحبك بصدق ونفسي نعيش اللحظة دي سوا بجد. 💍🤍🙏✨'
       },
       {
+        stage: 'Letter',
         title: 'نبدأ من جديد على نضافة',
         src: '',
         body: 'من الآخر كده، مهما حصل بيننا أنا قلبي مش بيعرف يرتاح غير معاكي.. نفسي نسيب الماضي بكل اللي فيه ورا ضهرنا، ونضحك من قلبنا من تاني، ونبدأ من جديد على نضافة وهدوء وراحة بال. 🤍🌷✨'
       },
       {
+        stage: 'Final Step',
         title: 'فرصة جديدة.. من غير ماضي',
         src: '',
         isFinalPage: true,
@@ -517,6 +726,8 @@
 
     const contentBox = document.getElementById('contentBox');
     const storyProgressBar = document.getElementById('storyProgressBar');
+    const stepCounter = document.getElementById('stepCounter');
+    const stageLabel = document.getElementById('stageLabel');
     const stepDots = document.getElementById('stepDots');
     const contentTitle = document.getElementById('contentTitle');
     const ringBoxFullArea = document.getElementById('ringBoxFullArea');
@@ -536,7 +747,7 @@
     const sendWaLink = document.getElementById('sendWaLink');
 
     const CALL_URL = 'tel:+201042185814';
-    const WHATSAPP_PHONE = '201042185814'; // رقم دولي بدون + لتعبئة الرسالة تلقائياً في واتساب
+    const WHATSAPP_PHONE = '201042185814';
     const WHATSAPP_URL = 'https://wa.me/message/6VD4YBDBNQN4M1';
 
     function getWhatsappTargetUrl() {
@@ -597,6 +808,14 @@
         const pct = ((itemIndex + 1) / itemsList.length) * 100;
         storyProgressBar.style.width = `${pct}%`;
       }
+
+      if (stepCounter) {
+        stepCounter.textContent = `${itemIndex + 1} / ${itemsList.length}`;
+      }
+
+      if (stageLabel && itemsList[itemIndex]) {
+        stageLabel.textContent = itemsList[itemIndex].stage || '';
+      }
     }
 
     function syncNavState() {
@@ -618,6 +837,9 @@
 
       if (ringBoxFullArea) {
         ringBoxFullArea.classList.toggle('is-hidden', !isFinal);
+        if (!isFinal) {
+          ringBoxFullArea.classList.remove('is-scared');
+        }
       }
 
       if (ringBoxFullBtn) {
@@ -666,7 +888,8 @@
       if (!item.isFinalPage) {
         isRingBoxOpened = false;
         ringBoostUntil = 0;
-        document.body.classList.remove('ring-celebration');
+        clearBombSequence();
+        document.body.classList.remove('ring-celebration', 'ring-open-mode');
         if (ringCelebrationTimer) {
           clearTimeout(ringCelebrationTimer);
           ringCelebrationTimer = null;
@@ -695,9 +918,14 @@
       ringBoxFullBtn.addEventListener('click', () => {
         if (isRingBoxOpened) return;
         isRingBoxOpened = true;
+        document.body.classList.add('ring-open-mode');
+        if (ringBoxFullArea) {
+          ringBoxFullArea.classList.add('is-scared');
+        }
         syncFinalPageState(itemsList[itemIndex]);
         triggerRingSoftHeartsBurst(32);
         triggerRingBackgroundPulse(5000);
+        triggerHeartBombMoment();
       });
     }
 
