@@ -35,7 +35,6 @@
 
   <div id="videoHeartCaption" class="video-heart-caption" aria-hidden="true">I LOVE YOU 💗</div>
 
-  <button id="skipIntroBtn" class="intro-skip-btn" type="button">تخطي</button>
   <div id="lotusToast" class="lotus-toast" aria-live="polite"></div>
 
   <section id="lockScreen" class="lock-screen">
@@ -176,7 +175,6 @@
     const lotusCanvas = document.getElementById('lotusCanvas');
     const lotusCtx = lotusCanvas ? lotusCanvas.getContext('2d', { alpha: false }) : null;
     const lotusToast = document.getElementById('lotusToast');
-    const skipIntroBtn = document.getElementById('skipIntroBtn');
     const replayIntroBtn = document.getElementById('replayIntroBtn');
 
     let width = 0;
@@ -1853,10 +1851,6 @@
       lotusController?.playIntro();
     });
 
-    skipIntroBtn?.addEventListener('click', () => {
-      playBackgroundMusic();
-      lotusController?.skipIntro();
-    });
     replayIntroBtn?.addEventListener('click', () => lotusController?.playIntro());
 
     const passwordInput = document.getElementById('passwordInput');
