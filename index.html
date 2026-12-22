@@ -11,12 +11,13 @@
   <link rel="stylesheet" href="css.css">
 </head>
 <body>
-  <audio id="bgMusic" src="Hh.mp3" autoplay loop preload="auto"></audio>
+  <audio id="bgMusic" src="Hh.mp3" loop preload="metadata"></audio>
 
   <canvas id="lotusCanvas"></canvas>
   <canvas id="heartCanvas"></canvas>
   <canvas id="ringOverlayCanvas"></canvas>
   <canvas id="spotlightParticlesCanvas"></canvas>
+  <div id="videoHeartCaption" class="video-heart-caption" aria-hidden="true">I LOVE YOU 💗</div>
 
   <button id="skipIntroBtn" class="intro-skip-btn" type="button">تخطي</button>
   <div id="lotusToast" class="lotus-toast" aria-live="polite"></div>
@@ -136,6 +137,15 @@
   </main>
 
   <script>
+    const CONFIG = {
+      secretCode: 'm&m',
+      callUrl: 'tel:+201042185814',
+      whatsappPhone: '201042185814',
+      whatsappFallbackUrl: 'https://wa.me/message/6VD4YBDBNQN4M1',
+      bombDurationMs: 2300,
+      captionDelayAfterOpenMs: 2450
+    };
+
     const canvas = document.getElementById('heartCanvas');
     const ctx = canvas.getContext('2d', { alpha: true });
 
@@ -145,6 +155,8 @@
     const spotlightCanvas = document.getElementById('spotlightParticlesCanvas');
     const spotlightCtx = spotlightCanvas ? spotlightCanvas.getContext('2d', { alpha: true }) : null;
 
+    const videoHeartCaption = document.getElementById('videoHeartCaption');
+
     const lotusCanvas = document.getElementById('lotusCanvas');
     const lotusCtx = lotusCanvas ? lotusCanvas.getContext('2d', { alpha: false }) : null;
     const lotusToast = document.getElementById('lotusToast');
@@ -153,10 +165,8 @@
 
     let width = 0;
     let height = 0;
+    let prevWidth = 0;
     let dpr = 1;
-
-    const floatingHearts = [];
-    const floatingCount = 26;
 
     const softBlurHearts = [];
     let overlayAnimId = null;
@@ -166,18 +176,7 @@
     let heartRafId = null;
     let wasHeartRunningBeforeHide = false;
 
-    function createFloatingHeart(randomY = true) {
-      return {
-        x: Math.random() * (width || window.innerWidth),
-        y: randomY ? Math.random() * (height || window.innerHeight) : (height || window.innerHeight) + 20,
-        size: 8 + Math.random() * 13,
-        speedY: 0.45 + Math.random() * 1.05,
-        speedX: (Math.random() - 0.5) * 0.55,
-        swayOffset: Math.random() * Math.PI * 2,
-        alpha: 0.22 + Math.random() * 0.42,
-        hue: 325 + Math.random() * 25
-      };
-    }
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     function resizeCanvas() {
       width = window.innerWidth;
@@ -203,10 +202,12 @@
       if (lotusController) {
         lotusController.resize();
       }
-    }
 
-    for (let i = 0; i < floatingCount; i++) {
-      floatingHearts.push(createFloatingHeart(true));
+      // تجنب إعادة تهيئة الجسيمات بالكامل عند تغيّر الارتفاع فقط (مثل فتح الكيبورد)
+      if (swirlParticles.length === 0 || Math.abs(width - prevWidth) > 36) {
+        prevWidth = width;
+        initSwirlHeartParticles();
+      }
     }
 
     function traceHeartPath(targetCtx, size) {
@@ -218,16 +219,6 @@
       targetCtx.bezierCurveTo(0, (size + topCurveHeight) / 1.4, size / 2, (size + topCurveHeight) / 2, size / 2, topCurveHeight);
       targetCtx.bezierCurveTo(size / 2, 0, 0, 0, 0, topCurveHeight);
       targetCtx.closePath();
-    }
-
-    function drawMiniHeart(x, y, size, color, alpha) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = color;
-      traceHeartPath(ctx, size);
-      ctx.fill();
-      ctx.restore();
     }
 
     function drawSoftBlurHeart(h) {
@@ -419,21 +410,33 @@
       }
     }
 
-    const totalLetters = 110;
-    let currentCount = 0;
-    let frame = 0;
+    // قلب النيون المضيء (نسخة مكثفة وواضحة جدًا)
+    const SWIRL_COLORS = ['#ff2ec4', '#d46bff', '#4cc9f0', '#ff8fd0', '#ffffff'];
+    const swirlParticles = [];
+    const starfield = [];
+    let swirlFrame = 0;
+    let gatherProgress = 0;
+    let glowSpriteCache = null;
 
+    let videoCaptionTimer = null;
     let ringBoostUntil = 0;
     let ringCelebrationTimer = null;
 
     let bombStartTime = 0;
-    let bombDurationMs = 2300;
     let isBombCharging = false;
     let bombTimeoutId = null;
     let bombShakeTimeoutId = null;
 
     let heartFocusScale = 1;
     let heartFocusOffsetY = 0;
+
+    function setVideoHeartCaptionVisible(visible) {
+      if (videoCaptionTimer) {
+        clearTimeout(videoCaptionTimer);
+        videoCaptionTimer = null;
+      }
+      videoHeartCaption?.classList.toggle('is-visible', visible);
+    }
 
     function clearBombSequence() {
       isBombCharging = false;
@@ -448,6 +451,129 @@
       }
     }
 
+    function resetFinaleState() {
+      isRingBoxOpened = false;
+      ringBoostUntil = 0;
+      setVideoHeartCaptionVisible(false);
+      clearBombSequence();
+      document.body.classList.remove('ring-celebration', 'ring-open-mode');
+      if (ringCelebrationTimer) {
+        clearTimeout(ringCelebrationTimer);
+        ringCelebrationTimer = null;
+      }
+    }
+
+    function replaySwirlHeartFormation({ showCaptionAfterMs = CONFIG.captionDelayAfterOpenMs } = {}) {
+      const w = width || window.innerWidth;
+      const h = height || window.innerHeight;
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+
+      setVideoHeartCaptionVisible(false);
+      gatherProgress = 0;
+      swirlFrame = 0;
+
+      for (let i = 0; i < swirlParticles.length; i++) {
+        const p = swirlParticles[i];
+        const angle = Math.random() * Math.PI * 2;
+        const radius = Math.max(w, h) * (0.52 + Math.random() * 0.5);
+        p.x = cx + Math.cos(angle) * radius;
+        p.y = cy + Math.sin(angle) * radius;
+        p.px = p.x;
+        p.py = p.y;
+        p.swirlAngle = angle;
+      }
+
+      if (showCaptionAfterMs > 0) {
+        videoCaptionTimer = setTimeout(() => {
+          if (isRingBoxOpened && itemIndex === itemsList.length - 1) {
+            setVideoHeartCaptionVisible(true);
+          }
+        }, showCaptionAfterMs);
+      }
+    }
+
+    function getGlowSprite() {
+      if (glowSpriteCache) return glowSpriteCache;
+      const c = document.createElement('canvas');
+      c.width = 32;
+      c.height = 32;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      grad.addColorStop(0.28, 'rgba(255, 210, 250, 0.92)');
+      grad.addColorStop(0.65, 'rgba(220, 70, 255, 0.34)');
+      grad.addColorStop(1, 'rgba(114, 9, 183, 0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 32, 32);
+      glowSpriteCache = c;
+      return c;
+    }
+
+    function sampleHeartTarget(t) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(
+        13 * Math.cos(t) -
+        5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) -
+        Math.cos(4 * t)
+      );
+      return { x, y };
+    }
+
+    function initSwirlHeartParticles() {
+      const w = width || window.innerWidth;
+      const h = height || window.innerHeight;
+      const isCompact = w < 600;
+      const baseCount = isCompact ? 760 : 1180;
+      const count = prefersReducedMotion ? Math.round(baseCount * 0.55) : baseCount;
+
+      swirlParticles.length = 0;
+      for (let i = 0; i < count; i++) {
+        const t = Math.random() * Math.PI * 2;
+        const isContour = i % 2 === 0;
+        const shell = isContour
+          ? 0.93 + Math.random() * 0.1
+          : Math.pow(Math.random(), 0.52) * 0.92;
+        const target = sampleHeartTarget(t);
+
+        const normY = (17 - target.y * shell) / 34;
+        const fillDelay = Math.max(0, Math.min(0.62, (1 - normY) * 0.62));
+
+        const angle = Math.random() * Math.PI * 2;
+        const radius = Math.max(w, h) * (0.5 + Math.random() * 0.52);
+
+        swirlParticles.push({
+          t,
+          shell,
+          tx: target.x * shell,
+          ty: target.y * shell,
+          x: w * 0.5 + Math.cos(angle) * radius,
+          y: h * 0.5 + Math.sin(angle) * radius,
+          px: 0,
+          py: 0,
+          swirlAngle: angle,
+          swirlSpeed: (0.022 + Math.random() * 0.026) * (Math.random() > 0.5 ? 1 : -1),
+          size: isContour ? 2.4 + Math.random() * 2.1 : 1.45 + Math.random() * 1.9,
+          color: SWIRL_COLORS[i % SWIRL_COLORS.length],
+          phase: Math.random() * Math.PI * 2,
+          delay: fillDelay + Math.random() * 0.12,
+          isContour
+        });
+      }
+
+      if (starfield.length === 0) {
+        for (let i = 0; i < 120; i++) {
+          starfield.push({
+            x: Math.random(),
+            y: Math.random(),
+            r: 0.75 + Math.random() * 1.75,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+    }
+
     function triggerHeartBombMoment() {
       clearBombSequence();
 
@@ -456,7 +582,6 @@
 
       isBombCharging = true;
       bombStartTime = performance.now();
-      bombDurationMs = 2300;
 
       document.body.classList.add('heart-bomb-charging');
       spawnEscapeWave(cx, cy, { hearts: 14, butterflies: 6, speedBoost: 0.72 });
@@ -464,12 +589,12 @@
       bombShakeTimeoutId = setTimeout(() => {
         if (!isBombCharging) return;
         document.body.classList.add('heart-bomb-shake');
-      }, bombDurationMs - 800);
+      }, CONFIG.bombDurationMs - 800);
 
       bombTimeoutId = setTimeout(() => {
-        spawnEscapeWave(cx, cy, { hearts: 34, butterflies: 14, speedBoost: 1.35 });
+        spawnEscapeWave(cx, cy, { hearts: 36, butterflies: 14, speedBoost: 1.38 });
         clearBombSequence();
-      }, bombDurationMs);
+      }, CONFIG.bombDurationMs);
     }
 
     function triggerRingBackgroundPulse(durationMs = 5000) {
@@ -487,121 +612,148 @@
       }, durationMs);
     }
 
-    function getHeartPoint(angle, scale) {
-      const x = 16 * Math.pow(Math.sin(angle), 3);
-      const y = -(
-        13 * Math.cos(angle) -
-        5 * Math.cos(2 * angle) -
-        2 * Math.cos(3 * angle) -
-        Math.cos(4 * angle)
-      );
-      return {
-        x: width / 2 + x * scale,
-        y: height / 2 + heartFocusOffsetY + y * scale
-      };
-    }
-
-    function drawLetterM(x, y, fontSize, color, alpha, rotation) {
+    function drawHeartAuraAndContour(cx, cy, scale, alpha, pulse) {
       ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rotation);
-      ctx.globalAlpha = alpha;
-      ctx.font = `italic 700 ${fontSize}px "Playfair Display", serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = color;
-      ctx.fillText('m', 0, 0);
-      ctx.restore();
-    }
+      ctx.globalCompositeOperation = 'lighter';
 
-    function drawCenterSymbol(pulseScale) {
-      ctx.save();
-      ctx.translate(width / 2, height / 2 + heartFocusOffsetY);
-      ctx.scale(pulseScale, pulseScale);
+      // هالة خارجية ضخمة ناعمة تحيط بالقلب
+      const auraGrad = ctx.createRadialGradient(cx, cy - scale * 2.5, scale * 2, cx, cy, scale * 23);
+      auraGrad.addColorStop(0, `rgba(255, 80, 215, ${0.24 * alpha})`);
+      auraGrad.addColorStop(0.55, `rgba(180, 50, 255, ${0.12 * alpha})`);
+      auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, scale * 23, 0, Math.PI * 2);
+      ctx.fill();
 
-      const symbolSize = Math.max(42, Math.min(width, height) / 9);
-      ctx.font = `italic 700 ${symbolSize}px "Playfair Display", serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffd1e6';
-      ctx.fillText('M♥︎', 0, 0);
+      // محيط قلب نيون مزدوج لزيادة الحدة
+      ctx.beginPath();
+      for (let step = 0; step <= 120; step++) {
+        const t = (step / 120) * Math.PI * 2;
+        const pt = sampleHeartTarget(t);
+        const hx = cx + pt.x * scale;
+        const hy = cy + pt.y * scale;
+        if (step === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(255, 110, 225, ${0.42 * alpha})`;
+      ctx.lineWidth = Math.max(2, scale * 0.24 * (1 + pulse * 0.6));
+      ctx.stroke();
+
+      // قوسان داخليان بارزان
+      ctx.strokeStyle = `rgba(255, 210, 250, ${0.65 * alpha})`;
+      ctx.lineWidth = Math.max(1.8, scale * 0.16);
+
+      ctx.beginPath();
+      ctx.arc(cx - scale * 4.4, cy - scale * 2.2, scale * 4.2, Math.PI * 0.18, Math.PI * 0.92);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx + scale * 4.4, cy - scale * 2.2, scale * 4.2, Math.PI * 0.08, Math.PI * 0.82);
+      ctx.stroke();
+
       ctx.restore();
     }
 
     function animateHeart() {
       ctx.clearRect(0, 0, width, height);
-      frame++;
+      swirlFrame++;
 
       const now = performance.now();
       let bombProgress = 0;
       let bombPulse = 0;
 
       if (isBombCharging) {
-        bombProgress = Math.min(1, (now - bombStartTime) / bombDurationMs);
-        const freq = 0.12 + bombProgress * 0.42;
-        const amp = 0.9 + bombProgress * 2.4;
-        bombPulse = Math.sin(frame * freq) * amp;
+        bombProgress = Math.min(1, (now - bombStartTime) / CONFIG.bombDurationMs);
+        bombPulse = Math.sin(swirlFrame * (0.14 + bombProgress * 0.4)) * 0.14;
       }
 
       const boostFactor = now < ringBoostUntil
-        ? 1 + Math.min(1, (ringBoostUntil - now) / 5000) * 0.75
+        ? 1 + Math.min(1, (ringBoostUntil - now) / 5000) * 0.55
         : 1;
 
       const isRingOpenedNow = document.body.classList.contains('ring-open-mode');
       const targetFocusScale = isBombCharging
-        ? 1.04 + bombProgress * 0.28
+        ? 1.08 + bombProgress * 0.26
         : (isRingOpenedNow ? 1.18 : 1);
       const targetFocusOffsetY = isBombCharging
         ? 0
-        : (isRingOpenedNow ? -height * 0.04 : 0);
+        : (isRingOpenedNow ? -height * 0.035 : 0);
 
-      heartFocusScale += (targetFocusScale - heartFocusScale) * (isBombCharging ? 0.16 : 0.06);
-      heartFocusOffsetY += (targetFocusOffsetY - heartFocusOffsetY) * 0.06;
+      heartFocusScale += (targetFocusScale - heartFocusScale) * 0.08;
+      heartFocusOffsetY += (targetFocusOffsetY - heartFocusOffsetY) * 0.08;
 
-      for (let i = 0; i < floatingHearts.length; i++) {
-        const h = floatingHearts[i];
-        h.y -= h.speedY * (1 + (boostFactor - 1) * 0.6);
-        h.x += h.speedX + Math.sin(frame * 0.02 + h.swayOffset) * 0.35;
+      gatherProgress = Math.min(1, gatherProgress + 0.014);
 
-        if (h.y < -25) {
-          floatingHearts[i] = createFloatingHeart(false);
+      // خلفية نجوم متلألئة
+      ctx.save();
+      for (let i = 0; i < starfield.length; i++) {
+        const s = starfield[i];
+        const alpha = 0.25 + 0.6 * (0.5 + 0.5 * Math.sin(swirlFrame * 0.035 + s.phase));
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const cx = width * 0.5;
+      const cy = height * 0.5 + heartFocusOffsetY;
+      const beat = 1 + Math.sin(swirlFrame * 0.06 * boostFactor) * (0.045 * boostFactor) + bombPulse;
+      const scale = (Math.min(width, height) / 28.5) * heartFocusScale * beat;
+
+      if (gatherProgress > 0.25) {
+        drawHeartAuraAndContour(cx, cy, scale, Math.min(1, (gatherProgress - 0.25) * 1.3), bombPulse);
+      }
+
+      const sprite = getGlowSprite();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      for (let i = 0; i < swirlParticles.length; i++) {
+        const p = swirlParticles[i];
+        const localP = Math.max(0, Math.min(1, (gatherProgress - p.delay) / Math.max(0.15, 1 - p.delay)));
+        const ease = 1 - Math.pow(1 - localP, 3);
+
+        p.swirlAngle += p.swirlSpeed * (1.4 - ease * 0.95);
+        const swirlRadius = (1 - ease) * Math.min(width, height) * 0.44;
+
+        const targetX = cx + p.tx * scale + Math.cos(p.swirlAngle) * swirlRadius;
+        const targetY = cy + p.ty * scale + Math.sin(p.swirlAngle) * swirlRadius;
+
+        p.px = p.x;
+        p.py = p.y;
+        p.x += (targetX - p.x) * 0.115;
+        p.y += (targetY - p.y) * 0.115;
+
+        if (ease < 0.85) {
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = (1 - ease) * 0.38;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(p.px, p.py);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
         }
 
-        const color = `hsl(${h.hue}, 90%, 68%)`;
-        drawMiniHeart(
-          h.x,
-          h.y,
-          h.size * (1 + (boostFactor - 1) * 0.1),
-          color,
-          Math.min(0.85, h.alpha * (1 + (boostFactor - 1) * 0.2))
-        );
+        const twinkle = 0.68 + 0.32 * Math.sin(swirlFrame * 0.095 + p.phase);
+        const spriteSize = p.size * (p.isContour ? 5.2 : 3.9) * twinkle;
+        ctx.globalAlpha = (p.isContour ? 0.98 : 0.76) * (0.4 + ease * 0.6);
+        ctx.drawImage(sprite, p.x - spriteSize * 0.5, p.y - spriteSize * 0.5, spriteSize, spriteSize);
+
+        if (p.isContour || i % 2 === 0) {
+          ctx.globalAlpha = Math.min(1, (0.45 + ease * 0.55) * twinkle);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 0.62, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
-      if (currentCount < totalLetters) {
-        currentCount = Math.min(totalLetters, currentCount + 3);
-      }
-
-      const baseScale = (Math.min(width, height) / 27) * heartFocusScale;
-      const pulseSpeed = 0.05 * boostFactor;
-      const pulseAmp = 0.7 * boostFactor;
-      const pulse = isBombCharging
-        ? bombPulse
-        : (currentCount >= totalLetters ? Math.sin(frame * pulseSpeed) * pulseAmp : 0);
-      const scale = Math.max(2, baseScale + pulse);
-      const letterSize = Math.max(15, Math.min(width, height) / 40);
-
-      for (let i = 0; i < currentCount; i++) {
-        const angle = (i / totalLetters) * Math.PI * 2;
-        const pos = getHeartPoint(angle, scale);
-        const tilt = Math.cos(angle) * 0.35;
-        const hue = 335 + Math.sin(i * 0.1 + frame * 0.02) * 15;
-        const color = `hsl(${hue}, 95%, 70%)`;
-
-        drawLetterM(pos.x, pos.y, letterSize, color, 1, tilt);
-      }
-
-      const symbolPulse = 1 + (currentCount >= totalLetters ? Math.sin(frame * pulseSpeed) * (0.035 * boostFactor) : 0);
-      drawCenterSymbol(symbolPulse);
+      ctx.restore();
 
       heartRafId = requestAnimationFrame(animateHeart);
     }
@@ -1005,6 +1157,8 @@
           }
           document.body.classList.remove('intro-lotus-fading');
           document.body.classList.add('lock-ready');
+          gatherProgress = 0;
+          initSwirlHeartParticles();
           startHeartLoop();
           requestAnimationFrame(() => {
             passwordInput?.focus({ preventScroll: true });
@@ -1066,6 +1220,7 @@
         active = enabled;
         document.body.classList.toggle('lotus-mode', enabled);
         if (enabled) {
+          stopHeartLoop();
           applyTheme();
           resize();
           if (progress < 1 && !rafId) {
@@ -1074,9 +1229,12 @@
           } else {
             renderFrame();
           }
-        } else if (rafId) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
+        } else {
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          startHeartLoop();
         }
       }
 
@@ -1188,7 +1346,7 @@
         stopHeartLoop();
         lotusController?.pauseBuild();
       } else {
-        if (wasHeartRunningBeforeHide) startHeartLoop();
+        if (wasHeartRunningBeforeHide && !lotusController?.isActive()) startHeartLoop();
         lotusController?.resumeBuild();
       }
     });
@@ -1198,10 +1356,12 @@
       lotusController?.playIntro();
     });
 
-    skipIntroBtn?.addEventListener('click', () => lotusController?.skipIntro());
+    skipIntroBtn?.addEventListener('click', () => {
+      playBackgroundMusic();
+      lotusController?.skipIntro();
+    });
     replayIntroBtn?.addEventListener('click', () => lotusController?.playIntro());
 
-    const SECRET_CODE = 'm&m';
     const passwordInput = document.getElementById('passwordInput');
     const unlockBtn = document.getElementById('unlockBtn');
     const lockScreen = document.getElementById('lockScreen');
@@ -1286,7 +1446,7 @@
 
       const value = passwordInput.value.trim().toLowerCase();
 
-      if (value === SECRET_CODE) {
+      if (value === CONFIG.secretCode) {
         if (errorMsg) errorMsg.textContent = '';
         playBackgroundMusic();
         preloadImagesQuietly();
@@ -1295,7 +1455,7 @@
         mainContent.classList.remove('is-hidden');
       } else {
         if (errorMsg) {
-          errorMsg.textContent = 'الرمز غير صحيح.. اكتبي m&m';
+          errorMsg.textContent = `الرمز غير صحيح.. اكتبي ${CONFIG.secretCode}`;
         }
         passwordInput.value = '';
         passwordInput.focus();
@@ -1342,10 +1502,6 @@
     const whatsappMessageInput = document.getElementById('whatsappMessageInput');
     const sendWaLink = document.getElementById('sendWaLink');
 
-    const CALL_URL = 'tel:+201042185814';
-    const WHATSAPP_PHONE = '201042185814';
-    const WHATSAPP_URL = 'https://wa.me/message/6VD4YBDBNQN4M1';
-
     contentImage?.addEventListener('error', () => {
       if (!contentImage.getAttribute('src')) return;
       contentImage.classList.add('is-hidden');
@@ -1354,10 +1510,10 @@
 
     function getWhatsappTargetUrl() {
       const typedText = whatsappMessageInput ? whatsappMessageInput.value.trim() : '';
-      const cleanPhone = WHATSAPP_PHONE.replace(/\D/g, '');
+      const cleanPhone = CONFIG.whatsappPhone.replace(/\D/g, '');
       return cleanPhone
         ? (typedText ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(typedText)}` : `https://wa.me/${cleanPhone}`)
-        : WHATSAPP_URL;
+        : CONFIG.whatsappFallbackUrl;
     }
 
     function syncWhatsappHref() {
@@ -1439,14 +1595,7 @@
       }
 
       if (!item.isFinalPage) {
-        isRingBoxOpened = false;
-        ringBoostUntil = 0;
-        clearBombSequence();
-        document.body.classList.remove('ring-celebration', 'ring-open-mode');
-        if (ringCelebrationTimer) {
-          clearTimeout(ringCelebrationTimer);
-          ringCelebrationTimer = null;
-        }
+        resetFinaleState();
       }
 
       lotusController?.setActive(Boolean(item.isLotusPage));
@@ -1473,6 +1622,7 @@
       document.body.classList.add('ring-open-mode');
       ringBoxFullArea?.classList.add('is-scared');
       syncFinalPageState(itemsList[itemIndex]);
+      replaySwirlHeartFormation({ showCaptionAfterMs: CONFIG.captionDelayAfterOpenMs });
       triggerRingSoftHeartsBurst(32);
       triggerRingBackgroundPulse(5000);
       triggerHeartBombMoment();
@@ -1530,10 +1680,10 @@
     syncWhatsappHref();
 
     if (callActionLink) {
-      callActionLink.href = CALL_URL;
+      callActionLink.href = CONFIG.callUrl;
       callActionLink.addEventListener('click', (e) => {
         e.preventDefault();
-        window.location.href = CALL_URL;
+        window.location.href = CONFIG.callUrl;
       });
     }
 
