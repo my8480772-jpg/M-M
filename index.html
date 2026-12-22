@@ -2041,13 +2041,18 @@
     }
 
     function syncNavState() {
+      const isFirst = itemIndex === 0;
+      const isLast = itemIndex >= itemsList.length - 1;
+
       if (prevBoxBtn) {
-        const isFirst = itemIndex === 0;
         prevBoxBtn.disabled = isFirst;
         prevBoxBtn.classList.toggle('is-disabled', isFirst);
         prevBoxBtn.setAttribute('aria-disabled', String(isFirst));
       }
       if (nextBoxBtn) {
+        nextBoxBtn.disabled = isLast;
+        nextBoxBtn.classList.toggle('is-disabled', isLast);
+        nextBoxBtn.setAttribute('aria-disabled', String(isLast));
         const nearFinale = itemIndex === itemsList.length - 3 || itemIndex === itemsList.length - 2;
         nextBoxBtn.classList.toggle('is-near-finale', nearFinale);
       }
@@ -2110,8 +2115,15 @@
     }
 
     function navigateTo(nextIndex, burstCount = 22) {
-      if (!contentBox || nextIndex < 0) return;
-      itemIndex = nextIndex % itemsList.length;
+      if (!contentBox) return;
+      const clampedIndex = Math.max(0, Math.min(itemsList.length - 1, nextIndex));
+      if (clampedIndex === itemIndex) {
+        syncNavState();
+        return;
+      }
+
+      itemIndex = clampedIndex;
+      syncNavState();
       triggerRingSoftHeartsBurst(burstCount);
       contentBox.classList.add('is-switching');
 
@@ -2141,6 +2153,7 @@
 
     nextBoxBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (itemIndex >= itemsList.length - 1) return;
       navigateTo(itemIndex + 1, 24);
     });
 
@@ -2175,8 +2188,8 @@
       const dx = e.changedTouches[0].clientX - touchStartX;
       const dy = e.changedTouches[0].clientY - touchStartY;
       if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        if (dx < 0) navigateTo(itemIndex + 1, 20);
-        else if (itemIndex > 0) navigateTo(itemIndex - 1, 16);
+        if (dx < 0 && itemIndex < itemsList.length - 1) navigateTo(itemIndex + 1, 20);
+        else if (dx > 0 && itemIndex > 0) navigateTo(itemIndex - 1, 16);
       }
     }, { passive: true });
 
