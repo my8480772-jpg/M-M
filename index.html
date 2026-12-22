@@ -13,9 +13,13 @@
 <body>
   <audio id="bgMusic" src="Hh.mp3" autoplay loop preload="auto"></audio>
 
+  <canvas id="lotusCanvas"></canvas>
   <canvas id="heartCanvas"></canvas>
   <canvas id="ringOverlayCanvas"></canvas>
   <canvas id="spotlightParticlesCanvas"></canvas>
+
+  <button id="skipIntroBtn" class="intro-skip-btn" type="button">تخطي</button>
+  <div id="lotusToast" class="lotus-toast" aria-live="polite"></div>
 
   <section id="lockScreen" class="lock-screen">
     <div class="lock-card">
@@ -29,10 +33,14 @@
           id="passwordInput"
           placeholder="اكتبي m&amp;m.. وابدئي"
           autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
         >
         <button id="unlockBtn" type="button">افتحي قلبي</button>
       </div>
 
+      <button id="replayIntroBtn" class="replay-intro-btn" type="button">إعادة عرض الوردة</button>
       <span id="errorMsg" class="error-msg"></span>
     </div>
   </section>
@@ -44,7 +52,7 @@
       </div>
 
       <div class="meta-strip">
-        <span id="stepCounter">1 / 8</span>
+        <span id="stepCounter">1 / 9</span>
         <span id="stageLabel" class="stage-pill">Intro</span>
       </div>
 
@@ -52,9 +60,9 @@
 
       <div class="brand-header">
         <div class="initials">m&amp;m</div>
-        <div class="audio-wave-pill" aria-hidden="true">
+        <button id="audioToggleBtn" class="audio-wave-pill" type="button" aria-pressed="false" aria-label="كتم أو تشغيل الصوت" title="كتم / تشغيل الصوت">
           <span></span><span></span><span></span>
-        </div>
+        </button>
       </div>
 
       <h1 id="contentTitle" class="content-title">بداية جديدة من القلب</h1>
@@ -117,6 +125,7 @@
       </div>
 
       <img id="contentImage" class="content-image is-hidden" src="IMG-1.jpg" decoding="async" alt="صورة من ذكرياتنا">
+      <div id="imageFallback" class="image-fallback is-hidden">الصورة مش متاحة دلوقتي، بس الذكرى لسه في القلب 🤍</div>
       <p id="contentBody" class="content-body"></p>
 
       <div class="nav-boxes">
@@ -136,6 +145,12 @@
     const spotlightCanvas = document.getElementById('spotlightParticlesCanvas');
     const spotlightCtx = spotlightCanvas ? spotlightCanvas.getContext('2d', { alpha: true }) : null;
 
+    const lotusCanvas = document.getElementById('lotusCanvas');
+    const lotusCtx = lotusCanvas ? lotusCanvas.getContext('2d', { alpha: false }) : null;
+    const lotusToast = document.getElementById('lotusToast');
+    const skipIntroBtn = document.getElementById('skipIntroBtn');
+    const replayIntroBtn = document.getElementById('replayIntroBtn');
+
     let width = 0;
     let height = 0;
     let dpr = 1;
@@ -148,6 +163,8 @@
 
     const burstParticles = [];
     let burstAnimId = null;
+    let heartRafId = null;
+    let wasHeartRunningBeforeHide = false;
 
     function createFloatingHeart(randomY = true) {
       return {
@@ -182,10 +199,11 @@
         spotlightCanvas.height = Math.round(height * dpr);
         spotlightCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-    }
 
-    window.addEventListener('resize', resizeCanvas, { passive: true });
-    resizeCanvas();
+      if (lotusController) {
+        lotusController.resize();
+      }
+    }
 
     for (let i = 0; i < floatingCount; i++) {
       floatingHearts.push(createFloatingHeart(true));
@@ -585,12 +603,569 @@
       const symbolPulse = 1 + (currentCount >= totalLetters ? Math.sin(frame * pulseSpeed) * (0.035 * boostFactor) : 0);
       drawCenterSymbol(symbolPulse);
 
-      requestAnimationFrame(animateHeart);
+      heartRafId = requestAnimationFrame(animateHeart);
     }
 
-    animateHeart();
+    function startHeartLoop() {
+      if (!heartRafId) {
+        heartRafId = requestAnimationFrame(animateHeart);
+      }
+    }
+
+    function stopHeartLoop() {
+      if (heartRafId) {
+        cancelAnimationFrame(heartRafId);
+        heartRafId = null;
+      }
+    }
+
+    // وحدة Neon Lotus Mandala — Zomorrod المدمجة
+    const lotusController = (() => {
+      if (!lotusCanvas || !lotusCtx) return null;
+
+      const CENTER_NAME = 'Zomorrod';
+      const STAMP_TEXT = 'Zomorrod · 2026';
+      const STORAGE_KEY = 'zomorrod_lotus_palette';
+      const SIGNATURE_FONT = '"Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Times New Roman", serif';
+
+      const PALETTES = [
+        {
+          name: 'neon-lotus',
+          colors: ['#7209b7', '#b5179e', '#f72585', '#ff70a6', '#ffccf9', '#ffffff'],
+          root: '#5a189a',
+          contourStart: '#c77dff',
+          contourMid: '#ff99c8',
+          glowCore: 'rgba(255, 242, 255, 0.72)',
+          glowMid: 'rgba(247, 37, 133, 0.30)',
+          glowOuter: 'rgba(114, 9, 183, 0.14)',
+          ray: '#e0aaff',
+          shadow: 'rgba(247, 37, 133, 0.92)',
+          bgGlow: '#160624',
+          bgMid: '#06020d',
+          bgEdge: '#020105',
+          accentBorder: 'rgba(247, 178, 255, 0.35)',
+          barGradient: 'linear-gradient(90deg, #7209b7, #f72585, #ffccf9, #ffffff)'
+        },
+        {
+          name: 'crimson-rose',
+          colors: ['#6a040f', '#9d0208', '#dc2f02', '#ff4d6d', '#ffb3c1', '#fff0f3'],
+          root: '#4f030d',
+          contourStart: '#ff4d6d',
+          contourMid: '#ff8fa3',
+          glowCore: 'rgba(255, 238, 240, 0.7)',
+          glowMid: 'rgba(220, 47, 2, 0.28)',
+          glowOuter: 'rgba(157, 2, 8, 0.16)',
+          ray: '#ff9ebb',
+          shadow: 'rgba(255, 65, 108, 0.92)',
+          bgGlow: '#1d050a',
+          bgMid: '#0a0204',
+          bgEdge: '#030102',
+          accentBorder: 'rgba(255, 143, 163, 0.35)',
+          barGradient: 'linear-gradient(90deg, #6a040f, #dc2f02, #ff8fa3, #fff0f3)'
+        },
+        {
+          name: 'royal-cyan',
+          colors: ['#03045e', '#0077b6', '#00b4d8', '#48cae4', '#caf0f8', '#ffffff'],
+          root: '#023e8a',
+          contourStart: '#48cae4',
+          contourMid: '#ade8f4',
+          glowCore: 'rgba(235, 252, 255, 0.72)',
+          glowMid: 'rgba(0, 180, 216, 0.28)',
+          glowOuter: 'rgba(3, 4, 94, 0.2)',
+          ray: '#90e0ef',
+          shadow: 'rgba(0, 180, 216, 0.92)',
+          bgGlow: '#041428',
+          bgMid: '#020812',
+          bgEdge: '#010308',
+          accentBorder: 'rgba(144, 224, 239, 0.35)',
+          barGradient: 'linear-gradient(90deg, #03045e, #00b4d8, #caf0f8, #ffffff)'
+        }
+      ];
+
+      function loadSavedPalette() {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          const idx = PALETTES.findIndex((p) => p.name === saved);
+          return idx >= 0 ? idx : 0;
+        } catch {
+          return 0;
+        }
+      }
+
+      let paletteIdx = loadSavedPalette();
+      let showName = true;
+      let nameBelowCenter = false;
+      let showStamp = false;
+      let progress = 0;
+      let lastTs = performance.now();
+      let rafId = null;
+      let toastTimer = null;
+      let introHoldTimer = null;
+      let introFinishTimer = null;
+      let layerCache = null;
+      let cacheValid = false;
+      let active = false;
+      let introMode = false;
+
+      const isMobile = () => window.matchMedia('(max-width: 768px)').matches;
+
+      const glowSprite = document.createElement('canvas');
+      glowSprite.width = 28;
+      glowSprite.height = 28;
+      const gCtx = glowSprite.getContext('2d');
+      const gGrad = gCtx.createRadialGradient(14, 14, 0, 14, 14, 14);
+      gGrad.addColorStop(0, 'rgba(255,255,255,1)');
+      gGrad.addColorStop(0.35, 'rgba(245,175,255,0.5)');
+      gGrad.addColorStop(1, 'rgba(114,9,183,0)');
+      gCtx.fillStyle = gGrad;
+      gCtx.fillRect(0, 0, 28, 28);
+
+      const clamp01 = (v) => Math.max(0, Math.min(1, v));
+      const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+      const seedStars = Array.from({ length: 48 }, (_, i) => ({
+        angle: (i * 2.39996) % (Math.PI * 2),
+        radius: i < 16 ? 0.24 : i < 34 ? 0.42 : 0.62,
+        size: 1.1 + (i % 4) * 0.55,
+        colorIndex: i % 6,
+        delay: (i % 12) * 0.015
+      }));
+
+      function createPetalCurves({ count, lengthRatio, widthRatio, curveLift, ribCount, colorOffset, delayStart, delaySpan, varyLength = false }) {
+        const petals = [];
+        const steps = isMobile() ? 24 : 36;
+        for (let p = 0; p < count; p++) {
+          const angle = (p / count) * Math.PI * 2 - Math.PI / 2;
+          const actualLength = lengthRatio * (varyLength ? (p % 2 === 0 ? 1.04 : 0.94) : 1);
+          const ribs = [];
+          for (let r = -ribCount; r <= ribCount; r++) {
+            const spread = r / Math.max(1, ribCount);
+            const pts = [];
+            for (let s = 0; s <= steps; s++) {
+              const t = s / steps;
+              const envelope = Math.sin(t * Math.PI);
+              const tipPinch = Math.pow(envelope, 0.72);
+              const radial = t * actualLength;
+              const lateral = spread * widthRatio * tipPinch * (0.45 + 0.65 * t);
+              const arch = Math.sin(t * Math.PI) * curveLift * (1 - Math.abs(spread) * 0.35);
+              const cosA = Math.cos(angle);
+              const sinA = Math.sin(angle);
+              pts.push({
+                x: cosA * radial - sinA * lateral - cosA * arch * 0.14,
+                y: sinA * radial + cosA * lateral - sinA * arch * 0.14
+              });
+            }
+            ribs.push(pts);
+          }
+          petals.push({ angle, actualLength, ribs, colorIndex: (colorOffset + p) % 6, delay: delayStart + (p / count) * delaySpan });
+        }
+        return petals;
+      }
+
+      const outerPetals = createPetalCurves({ count: 10, lengthRatio: 0.43, widthRatio: 0.145, curveLift: 0.08, ribCount: 6, colorOffset: 0, delayStart: 0.24, delaySpan: 0.28, varyLength: true });
+      const midPetals = createPetalCurves({ count: 8, lengthRatio: 0.33, widthRatio: 0.125, curveLift: 0.07, ribCount: 7, colorOffset: 2, delayStart: 0.16, delaySpan: 0.22 });
+      const innerPetals = createPetalCurves({ count: 6, lengthRatio: 0.22, widthRatio: 0.095, curveLift: 0.05, ribCount: 6, colorOffset: 4, delayStart: 0.1, delaySpan: 0.16 });
+      const allLayers = [outerPetals, midPetals, innerPetals];
+
+      const outerRays = Array.from({ length: 24 }, (_, i) => {
+        const angle = (i / 24) * Math.PI * 2;
+        const bend = (i % 2 === 0 ? 1 : -1) * 0.32;
+        const pts = [];
+        for (let s = 0; s <= 20; s++) {
+          const t = s / 20;
+          const rad = 0.12 + t * 0.44;
+          const a = angle + Math.pow(t, 1.35) * bend;
+          pts.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad });
+        }
+        return { pts, delay: 0.08 + (i % 6) * 0.03 };
+      });
+
+      function showToast(msg) {
+        if (!lotusToast) return;
+        lotusToast.textContent = msg;
+        lotusToast.classList.add('is-visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => lotusToast.classList.remove('is-visible'), 1500);
+      }
+
+      function applyTheme() {
+        const pal = PALETTES[paletteIdx];
+        const root = document.documentElement.style;
+        root.setProperty('--bg-glow', pal.bgGlow);
+        root.setProperty('--bg-mid', pal.bgMid);
+        root.setProperty('--bg-edge', pal.bgEdge);
+        root.setProperty('--accent-border', pal.accentBorder);
+        root.setProperty('--bar-gradient', pal.barGradient);
+      }
+
+      function buildPetalGradients(targetCtx, w, h) {
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const minDim = Math.min(w, h);
+        const pal = PALETTES[paletteIdx];
+        const map = new WeakMap();
+        for (const layer of allLayers) {
+          for (const petal of layer) {
+            const tipX = cx + Math.cos(petal.angle) * petal.actualLength * minDim;
+            const tipY = cy + Math.sin(petal.angle) * petal.actualLength * minDim;
+            const grad = targetCtx.createLinearGradient(cx, cy, tipX, tipY);
+            grad.addColorStop(0, pal.root);
+            grad.addColorStop(0.55, pal.colors[petal.colorIndex]);
+            grad.addColorStop(1, '#ffffff');
+            const contourGrad = targetCtx.createLinearGradient(cx, cy, tipX, tipY);
+            contourGrad.addColorStop(0, pal.contourStart);
+            contourGrad.addColorStop(0.6, pal.contourMid);
+            contourGrad.addColorStop(1, '#ffffff');
+            map.set(petal, { grad, contourGrad });
+          }
+        }
+        return map;
+      }
+
+      function drawPetalLayer(targetCtx, petals, minDim, cx, cy, p, gradMap) {
+        targetCtx.save();
+        targetCtx.globalCompositeOperation = 'lighter';
+        for (const petal of petals) {
+          const localP = easeInOutCubic(clamp01((p - petal.delay) / 0.36));
+          if (localP <= 0) continue;
+          const { grad, contourGrad } = gradMap.get(petal);
+          const ribTotal = petal.ribs.length;
+          const maxIdx = Math.max(1, Math.floor(petal.ribs[0].length * localP));
+
+          for (let r = 0; r < ribTotal; r++) {
+            const rib = petal.ribs[r];
+            const isOuter = r === 0 || r === ribTotal - 1;
+            targetCtx.beginPath();
+            for (let k = 0; k < maxIdx; k++) {
+              const x = cx + rib[k].x * minDim;
+              const y = cy + rib[k].y * minDim;
+              if (k === 0) targetCtx.moveTo(x, y);
+              else targetCtx.lineTo(x, y);
+            }
+            targetCtx.strokeStyle = isOuter ? contourGrad : grad;
+            targetCtx.globalAlpha = (isOuter ? 0.65 : 0.28) * localP;
+            targetCtx.lineWidth = isOuter ? 1.3 : 0.78;
+            targetCtx.stroke();
+          }
+
+          targetCtx.strokeStyle = contourGrad;
+          targetCtx.lineWidth = 0.55;
+          targetCtx.globalAlpha = 0.16 * localP;
+          for (let s = 5; s < maxIdx - 1; s += 5) {
+            targetCtx.beginPath();
+            for (let r = 0; r < ribTotal; r++) {
+              const pt = petal.ribs[r][s];
+              const x = cx + pt.x * minDim;
+              const y = cy + pt.y * minDim;
+              if (r === 0) targetCtx.moveTo(x, y);
+              else targetCtx.lineTo(x, y);
+            }
+            targetCtx.stroke();
+          }
+        }
+        targetCtx.restore();
+      }
+
+      function drawLotusScene(targetCtx, w, h, p) {
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const minDim = Math.min(w, h);
+        const pal = PALETTES[paletteIdx];
+        const gradMap = buildPetalGradients(targetCtx, w, h);
+
+        targetCtx.globalCompositeOperation = 'source-over';
+        targetCtx.fillStyle = pal.bgEdge;
+        targetCtx.fillRect(0, 0, w, h);
+
+        const bgGrad = targetCtx.createRadialGradient(cx, cy, 2, cx, cy, minDim * (0.14 + p * 0.34));
+        bgGrad.addColorStop(0, pal.glowCore);
+        bgGrad.addColorStop(0.24, pal.glowMid);
+        bgGrad.addColorStop(0.62, pal.glowOuter);
+        bgGrad.addColorStop(1, 'rgba(5, 2, 11, 0)');
+        targetCtx.fillStyle = bgGrad;
+        targetCtx.fillRect(0, 0, w, h);
+
+        targetCtx.save();
+        targetCtx.globalCompositeOperation = 'lighter';
+        for (const st of seedStars) {
+          const lp = clamp01((p - st.delay) / 0.25);
+          if (lp <= 0) continue;
+          const r = st.radius * minDim * (0.55 + 0.45 * easeInOutCubic(lp));
+          const sx = cx + Math.cos(st.angle) * r;
+          const sy = cy + Math.sin(st.angle) * r;
+          targetCtx.globalAlpha = lp * (1 - clamp01((p - 0.55) / 0.45) * 0.55) * 0.8;
+          targetCtx.fillStyle = pal.colors[st.colorIndex];
+          targetCtx.beginPath();
+          targetCtx.arc(sx, sy, st.size, 0, Math.PI * 2);
+          targetCtx.fill();
+          targetCtx.drawImage(glowSprite, sx - 8, sy - 8, 16, 16);
+        }
+
+        for (const ray of outerRays) {
+          const lp = easeInOutCubic(clamp01((p - ray.delay) / 0.35));
+          if (lp <= 0) continue;
+          const count = Math.max(2, Math.floor(ray.pts.length * lp));
+          targetCtx.beginPath();
+          for (let k = 0; k < count; k++) {
+            const x = cx + ray.pts[k].x * minDim;
+            const y = cy + ray.pts[k].y * minDim;
+            if (k === 0) targetCtx.moveTo(x, y);
+            else targetCtx.lineTo(x, y);
+          }
+          targetCtx.strokeStyle = pal.ray;
+          targetCtx.globalAlpha = lp * 0.35;
+          targetCtx.lineWidth = 1.05;
+          targetCtx.stroke();
+        }
+        targetCtx.restore();
+
+        drawPetalLayer(targetCtx, outerPetals, minDim, cx, cy, p, gradMap);
+        drawPetalLayer(targetCtx, midPetals, minDim, cx, cy, p, gradMap);
+        drawPetalLayer(targetCtx, innerPetals, minDim, cx, cy, p, gradMap);
+
+        const vig = targetCtx.createRadialGradient(cx, cy, minDim * 0.28, cx, cy, Math.max(w, h) * 0.72);
+        vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vig.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+        targetCtx.globalCompositeOperation = 'source-over';
+        targetCtx.fillStyle = vig;
+        targetCtx.fillRect(0, 0, w, h);
+      }
+
+      function drawCenterName(targetCtx, w, h, p) {
+        if (!showName || p <= 0.72) return;
+        const cx = w * 0.5;
+        const minDim = Math.min(w, h);
+        const cy = nameBelowCenter ? h * 0.5 + minDim * 0.34 : h * 0.5;
+        const pal = PALETTES[paletteIdx];
+        targetCtx.save();
+        targetCtx.globalAlpha = easeInOutCubic(clamp01((p - 0.72) / 0.28)) * 0.95;
+        targetCtx.font = `italic 700 ${Math.max(20, minDim * 0.044)}px ${SIGNATURE_FONT}`;
+        targetCtx.textAlign = 'center';
+        targetCtx.textBaseline = 'middle';
+        targetCtx.shadowColor = pal.shadow;
+        targetCtx.shadowBlur = 16;
+        targetCtx.fillStyle = '#fff8ff';
+        targetCtx.fillText(CENTER_NAME, cx, cy);
+        targetCtx.restore();
+      }
+
+      function drawCornerStamp(targetCtx, w, h, p) {
+        if (!showStamp || p < 0.95) return;
+        const minDim = Math.min(w, h);
+        const pad = Math.max(16, minDim * 0.032);
+        targetCtx.save();
+        targetCtx.globalAlpha = 0.55;
+        targetCtx.font = `600 ${Math.max(11, minDim * 0.017)}px ${SIGNATURE_FONT}`;
+        targetCtx.textAlign = 'left';
+        targetCtx.textBaseline = 'bottom';
+        targetCtx.fillStyle = PALETTES[paletteIdx].contourMid;
+        targetCtx.fillText(STAMP_TEXT, pad, h - pad);
+        targetCtx.restore();
+      }
+
+      function renderFrame() {
+        const p = easeInOutCubic(progress);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+
+        if (progress >= 1) {
+          if (!cacheValid) {
+            if (!layerCache) layerCache = document.createElement('canvas');
+            layerCache.width = lotusCanvas.width;
+            layerCache.height = lotusCanvas.height;
+            const cCtx = layerCache.getContext('2d', { alpha: false });
+            cCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+            drawLotusScene(cCtx, w, h, 1);
+            cacheValid = true;
+          }
+          lotusCtx.setTransform(1, 0, 0, 1, 0, 0);
+          lotusCtx.drawImage(layerCache, 0, 0);
+          lotusCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        } else {
+          drawLotusScene(lotusCtx, w, h, p);
+        }
+
+        drawCenterName(lotusCtx, w, h, p);
+        drawCornerStamp(lotusCtx, w, h, p);
+      }
+
+      function finishIntro(onComplete) {
+        clearTimeout(introHoldTimer);
+        clearTimeout(introFinishTimer);
+        document.body.classList.add('intro-lotus-fading');
+        document.body.classList.remove('intro-lotus-active');
+
+        introFinishTimer = setTimeout(() => {
+          introMode = false;
+          active = false;
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          document.body.classList.remove('intro-lotus-fading');
+          document.body.classList.add('lock-ready');
+          startHeartLoop();
+          requestAnimationFrame(() => {
+            passwordInput?.focus({ preventScroll: true });
+          });
+          if (typeof onComplete === 'function') onComplete();
+        }, 680);
+      }
+
+      function stepBuild(now) {
+        const dt = Math.min(0.05, (now - lastTs) / 1000 || 0.016);
+        lastTs = now;
+        const speed = introMode ? 0.14 + progress * 0.12 : 0.08 + progress * 0.09;
+        progress = Math.min(1, progress + dt * speed);
+        renderFrame();
+
+        if (progress < 1 && active) {
+          rafId = requestAnimationFrame(stepBuild);
+        } else {
+          rafId = null;
+          if (introMode && active) {
+            introHoldTimer = setTimeout(() => finishIntro(), 1200);
+          }
+        }
+      }
+
+      function resize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        lotusCanvas.width = Math.round(w * ratio);
+        lotusCanvas.height = Math.round(h * ratio);
+        lotusCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        cacheValid = false;
+        if (active) renderFrame();
+      }
+
+      function playIntro() {
+        clearTimeout(introHoldTimer);
+        clearTimeout(introFinishTimer);
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        stopHeartLoop();
+        introMode = true;
+        active = true;
+        progress = 0;
+        cacheValid = false;
+        applyTheme();
+        resize();
+        document.body.classList.remove('intro-lotus-fading', 'lock-ready');
+        document.body.classList.add('intro-lotus-active');
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(stepBuild);
+      }
+
+      function setActive(enabled) {
+        if (introMode) return;
+        active = enabled;
+        document.body.classList.toggle('lotus-mode', enabled);
+        if (enabled) {
+          applyTheme();
+          resize();
+          if (progress < 1 && !rafId) {
+            lastTs = performance.now();
+            rafId = requestAnimationFrame(stepBuild);
+          } else {
+            renderFrame();
+          }
+        } else if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      function replay() {
+        if (rafId) cancelAnimationFrame(rafId);
+        progress = 0;
+        cacheValid = false;
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(stepBuild);
+      }
+
+      function cyclePalette() {
+        paletteIdx = (paletteIdx + 1) % PALETTES.length;
+        try { localStorage.setItem(STORAGE_KEY, PALETTES[paletteIdx].name); } catch {}
+        applyTheme();
+        cacheValid = false;
+        renderFrame();
+        showToast(PALETTES[paletteIdx].name);
+      }
+
+      function savePNG(size = 2048) {
+        try {
+          const exportCanvas = document.createElement('canvas');
+          exportCanvas.width = size;
+          exportCanvas.height = size;
+          const eCtx = exportCanvas.getContext('2d', { alpha: false });
+          drawLotusScene(eCtx, size, size, 1);
+          drawCenterName(eCtx, size, size, 1);
+          drawCornerStamp(eCtx, size, size, 1);
+          const link = document.createElement('a');
+          link.download = `${PALETTES[paletteIdx].name}-zomorrod-${size}.png`;
+          link.href = exportCanvas.toDataURL('image/png');
+          link.click();
+          showToast(`Saved ${size}px PNG`);
+        } catch {
+          showToast('Export failed');
+        }
+      }
+
+      return {
+        isActive: () => active,
+        isIntroMode: () => introMode,
+        resumeBuild: () => {
+          if (active && progress < 1 && !rafId) {
+            lastTs = performance.now();
+            rafId = requestAnimationFrame(stepBuild);
+          }
+        },
+        pauseBuild: () => {
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+        },
+        playIntro,
+        skipIntro: () => finishIntro(),
+        setActive,
+        resize,
+        replay,
+        cyclePalette,
+        toggleName: () => { showName = !showName; renderFrame(); showToast(showName ? 'Name on' : 'Name off'); },
+        togglePos: () => { nameBelowCenter = !nameBelowCenter; renderFrame(); showToast(nameBelowCenter ? 'Name below' : 'Name center'); },
+        toggleStamp: () => { showStamp = !showStamp; renderFrame(); showToast(showStamp ? 'Stamp on' : 'Stamp off'); },
+        savePNG
+      };
+    })();
+
+    window.addEventListener('resize', resizeCanvas, { passive: true });
+    resizeCanvas();
 
     const bgMusic = document.getElementById('bgMusic');
+    const audioToggleBtn = document.getElementById('audioToggleBtn');
+
+    function syncAudioToggleUI() {
+      if (!bgMusic || !audioToggleBtn) return;
+      const isMuted = Boolean(bgMusic.muted);
+      audioToggleBtn.classList.toggle('is-muted', isMuted);
+      audioToggleBtn.setAttribute('aria-pressed', String(isMuted));
+    }
+
+    audioToggleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!bgMusic) return;
+      bgMusic.muted = !bgMusic.muted;
+      if (!bgMusic.muted && bgMusic.paused) {
+        bgMusic.play().catch(() => {});
+      }
+      syncAudioToggleUI();
+    });
 
     function playBackgroundMusic() {
       if (!bgMusic) return;
@@ -604,9 +1179,27 @@
         document.addEventListener('pointerdown', unlockAudioOnInteract, { once: true });
         document.addEventListener('keydown', unlockAudioOnInteract, { once: true });
       });
+      syncAudioToggleUI();
     }
 
-    window.addEventListener('DOMContentLoaded', playBackgroundMusic);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        wasHeartRunningBeforeHide = Boolean(heartRafId);
+        stopHeartLoop();
+        lotusController?.pauseBuild();
+      } else {
+        if (wasHeartRunningBeforeHide) startHeartLoop();
+        lotusController?.resumeBuild();
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      playBackgroundMusic();
+      lotusController?.playIntro();
+    });
+
+    skipIntroBtn?.addEventListener('click', () => lotusController?.skipIntro());
+    replayIntroBtn?.addEventListener('click', () => lotusController?.playIntro());
 
     const SECRET_CODE = 'm&m';
     const passwordInput = document.getElementById('passwordInput');
@@ -660,6 +1253,13 @@
         body: 'من الآخر كده، مهما حصل بيننا أنا قلبي مش بيعرف يرتاح غير معاكي.. نفسي نسيب الماضي بكل اللي فيه ورا ضهرنا، ونضحك من قلبنا من تاني، ونبدأ من جديد على نضافة وهدوء وراحة بال. 🤍🌷✨'
       },
       {
+        stage: 'Lotus · Zomorrod',
+        title: 'زهرة لوتس — Zomorrod',
+        src: '',
+        isLotusPage: true,
+        body: 'فتّحت الوردة دي على اسمك عشان أقولك: حتى في لحظات العتاب، إنتِ أكتر حاجة نفسي أحافظ عليها. 🪷💕'
+      },
+      {
         stage: 'Final Step',
         title: 'فرصة جديدة.. من غير ماضي',
         src: '',
@@ -708,18 +1308,13 @@
       }
     }
 
-    if (unlockBtn) {
-      unlockBtn.addEventListener('click', checkPassword);
-    }
-
-    if (passwordInput) {
-      passwordInput.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          checkPassword();
-        }
-      });
-    }
+    unlockBtn?.addEventListener('click', checkPassword);
+    passwordInput?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        checkPassword();
+      }
+    });
 
     let itemIndex = 0;
     let isRingBoxOpened = false;
@@ -734,6 +1329,7 @@
     const ringBoxFullBtn = document.getElementById('ringBoxFullBtn');
     const finalRingMessage = document.getElementById('finalRingMessage');
     const contentImage = document.getElementById('contentImage');
+    const imageFallback = document.getElementById('imageFallback');
     const contentBody = document.getElementById('contentBody');
 
     const prevBoxBtn = document.getElementById('prevBoxBtn');
@@ -750,41 +1346,22 @@
     const WHATSAPP_PHONE = '201042185814';
     const WHATSAPP_URL = 'https://wa.me/message/6VD4YBDBNQN4M1';
 
+    contentImage?.addEventListener('error', () => {
+      if (!contentImage.getAttribute('src')) return;
+      contentImage.classList.add('is-hidden');
+      imageFallback?.classList.remove('is-hidden');
+    });
+
     function getWhatsappTargetUrl() {
       const typedText = whatsappMessageInput ? whatsappMessageInput.value.trim() : '';
       const cleanPhone = WHATSAPP_PHONE.replace(/\D/g, '');
-
-      if (cleanPhone) {
-        return typedText
-          ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(typedText)}`
-          : `https://wa.me/${cleanPhone}`;
-      }
-
-      return WHATSAPP_URL;
-    }
-
-    function copyTextFallback(text) {
-      if (!text) return;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(() => {});
-      }
-      const helper = document.createElement('textarea');
-      helper.value = text;
-      helper.setAttribute('readonly', '');
-      helper.style.position = 'fixed';
-      helper.style.opacity = '0';
-      document.body.appendChild(helper);
-      helper.select();
-      try {
-        document.execCommand('copy');
-      } catch (_) {}
-      document.body.removeChild(helper);
+      return cleanPhone
+        ? (typedText ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(typedText)}` : `https://wa.me/${cleanPhone}`)
+        : WHATSAPP_URL;
     }
 
     function syncWhatsappHref() {
-      if (sendWaLink) {
-        sendWaLink.href = getWhatsappTargetUrl();
-      }
+      if (sendWaLink) sendWaLink.href = getWhatsappTargetUrl();
     }
 
     function buildStepDots() {
@@ -799,23 +1376,14 @@
 
     function updateStepDots() {
       if (!stepDots) return;
-      const dots = stepDots.querySelectorAll('.step-dot');
-      dots.forEach((dot, idx) => {
+      stepDots.querySelectorAll('.step-dot').forEach((dot, idx) => {
         dot.classList.toggle('is-active', idx === itemIndex);
       });
-
       if (storyProgressBar) {
-        const pct = ((itemIndex + 1) / itemsList.length) * 100;
-        storyProgressBar.style.width = `${pct}%`;
+        storyProgressBar.style.width = `${((itemIndex + 1) / itemsList.length) * 100}%`;
       }
-
-      if (stepCounter) {
-        stepCounter.textContent = `${itemIndex + 1} / ${itemsList.length}`;
-      }
-
-      if (stageLabel && itemsList[itemIndex]) {
-        stageLabel.textContent = itemsList[itemIndex].stage || '';
-      }
+      if (stepCounter) stepCounter.textContent = `${itemIndex + 1} / ${itemsList.length}`;
+      if (stageLabel && itemsList[itemIndex]) stageLabel.textContent = itemsList[itemIndex].stage || '';
     }
 
     function syncNavState() {
@@ -825,7 +1393,6 @@
         prevBoxBtn.classList.toggle('is-disabled', isFirst);
         prevBoxBtn.setAttribute('aria-disabled', String(isFirst));
       }
-
       if (nextBoxBtn) {
         const nearFinale = itemIndex === itemsList.length - 3 || itemIndex === itemsList.length - 2;
         nextBoxBtn.classList.toggle('is-near-finale', nearFinale);
@@ -834,31 +1401,17 @@
 
     function syncFinalPageState(item) {
       const isFinal = Boolean(item.isFinalPage);
-
       if (ringBoxFullArea) {
         ringBoxFullArea.classList.toggle('is-hidden', !isFinal);
-        if (!isFinal) {
-          ringBoxFullArea.classList.remove('is-scared');
-        }
+        if (!isFinal) ringBoxFullArea.classList.remove('is-scared');
       }
-
-      if (ringBoxFullBtn) {
-        ringBoxFullBtn.classList.toggle('is-open', isFinal && isRingBoxOpened);
-      }
-
-      if (finalRingMessage) {
-        finalRingMessage.textContent = isFinal ? item.body : '';
-      }
-
-      if (finalActions) {
-        finalActions.classList.toggle('is-hidden', !(isFinal && isRingBoxOpened));
-      }
-
+      if (ringBoxFullBtn) ringBoxFullBtn.classList.toggle('is-open', isFinal && isRingBoxOpened);
+      if (finalRingMessage) finalRingMessage.textContent = isFinal ? item.body : '';
+      if (finalActions) finalActions.classList.toggle('is-hidden', !(isFinal && isRingBoxOpened));
       if (contentBody) {
         contentBody.classList.toggle('is-hidden', isFinal);
         contentBody.textContent = isFinal ? '' : item.body;
       }
-
       if ((!isFinal || !isRingBoxOpened) && whatsappComposer) {
         whatsappComposer.classList.add('is-hidden');
       }
@@ -866,7 +1419,6 @@
 
     function renderItem(index) {
       const item = itemsList[index];
-
       if (item.title) {
         contentTitle.textContent = item.title;
         contentTitle.style.display = 'block';
@@ -875,6 +1427,7 @@
         contentTitle.style.display = 'none';
       }
 
+      imageFallback?.classList.add('is-hidden');
       if (item.src) {
         contentImage.classList.add('is-hidden');
         contentImage.src = item.src;
@@ -896,14 +1449,14 @@
         }
       }
 
+      lotusController?.setActive(Boolean(item.isLotusPage));
       syncFinalPageState(item);
       updateStepDots();
       syncNavState();
     }
 
     function navigateTo(nextIndex, burstCount = 22) {
-      if (!contentBox) return;
-      if (nextIndex < 0) return;
+      if (!contentBox || nextIndex < 0) return;
       itemIndex = nextIndex % itemsList.length;
       triggerRingSoftHeartsBurst(burstCount);
       contentBox.classList.add('is-switching');
@@ -914,60 +1467,63 @@
       }, 190);
     }
 
-    if (ringBoxFullBtn) {
-      ringBoxFullBtn.addEventListener('click', () => {
-        if (isRingBoxOpened) return;
-        isRingBoxOpened = true;
-        document.body.classList.add('ring-open-mode');
-        if (ringBoxFullArea) {
-          ringBoxFullArea.classList.add('is-scared');
-        }
-        syncFinalPageState(itemsList[itemIndex]);
-        triggerRingSoftHeartsBurst(32);
-        triggerRingBackgroundPulse(5000);
-        triggerHeartBombMoment();
-      });
-    }
+    ringBoxFullBtn?.addEventListener('click', () => {
+      if (isRingBoxOpened) return;
+      isRingBoxOpened = true;
+      document.body.classList.add('ring-open-mode');
+      ringBoxFullArea?.classList.add('is-scared');
+      syncFinalPageState(itemsList[itemIndex]);
+      triggerRingSoftHeartsBurst(32);
+      triggerRingBackgroundPulse(5000);
+      triggerHeartBombMoment();
+    });
 
-    if (prevBoxBtn) {
-      prevBoxBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (itemIndex === 0) return;
-        navigateTo(itemIndex - 1, 16);
-      });
-    }
+    prevBoxBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (itemIndex === 0) return;
+      navigateTo(itemIndex - 1, 16);
+    });
 
-    if (nextBoxBtn) {
-      nextBoxBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        navigateTo(itemIndex + 1, 24);
-      });
-    }
+    nextBoxBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      navigateTo(itemIndex + 1, 24);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (lotusController?.isIntroMode() && e.key === 'Escape') {
+        lotusController.skipIntro();
+        return;
+      }
+      if (!lotusController?.isActive()) return;
+      const key = e.key.toLowerCase();
+      if (key === 'c') lotusController.cyclePalette();
+      else if (key === 'n') lotusController.toggleName();
+      else if (key === 'm') lotusController.togglePos();
+      else if (key === 'w') lotusController.toggleStamp();
+      else if (key === 's') {
+        e.preventDefault();
+        lotusController.savePNG(e.shiftKey ? 4096 : 2048);
+      }
+    });
 
     let touchStartX = 0;
     let touchStartY = 0;
 
-    if (contentBox) {
-      contentBox.addEventListener('touchstart', (e) => {
-        if (!e.touches || e.touches.length === 0) return;
-        touchStartX = e.touches[0].clientX;
-        touchStartY = e.touches[0].clientY;
-      }, { passive: true });
+    contentBox?.addEventListener('touchstart', (e) => {
+      if (!e.touches?.length) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
 
-      contentBox.addEventListener('touchend', (e) => {
-        if (!e.changedTouches || e.changedTouches.length === 0) return;
-        const dx = e.changedTouches[0].clientX - touchStartX;
-        const dy = e.changedTouches[0].clientY - touchStartY;
-
-        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-          if (dx < 0) {
-            navigateTo(itemIndex + 1, 20);
-          } else if (itemIndex > 0) {
-            navigateTo(itemIndex - 1, 16);
-          }
-        }
-      }, { passive: true });
-    }
+    contentBox?.addEventListener('touchend', (e) => {
+      if (!e.changedTouches?.length) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        if (dx < 0) navigateTo(itemIndex + 1, 20);
+        else if (itemIndex > 0) navigateTo(itemIndex - 1, 16);
+      }
+    }, { passive: true });
 
     buildStepDots();
     renderItem(itemIndex);
@@ -990,24 +1546,14 @@
       });
     }
 
-    if (whatsappMessageInput) {
-      whatsappMessageInput.addEventListener('input', syncWhatsappHref);
-    }
+    whatsappMessageInput?.addEventListener('input', syncWhatsappHref);
 
-    if (sendWaLink) {
-      sendWaLink.addEventListener('click', (e) => {
-        e.preventDefault();
-        const typedText = whatsappMessageInput ? whatsappMessageInput.value.trim() : '';
-        const targetUrl = getWhatsappTargetUrl();
-        sendWaLink.href = targetUrl;
-
-        if (!WHATSAPP_PHONE.replace(/\D/g, '') && typedText) {
-          copyTextFallback(typedText);
-        }
-
-        window.location.href = targetUrl;
-      });
-    }
+    sendWaLink?.addEventListener('click', (e) => {
+      e.preventDefault();
+      const targetUrl = getWhatsappTargetUrl();
+      sendWaLink.href = targetUrl;
+      window.location.href = targetUrl;
+    });
   </script>
 </body>
 </html>
