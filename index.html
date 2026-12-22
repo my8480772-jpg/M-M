@@ -9,6 +9,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,700;1,700&family=Cairo:wght@400;600;700&family=Playfair+Display:ital,wght@0,700;1,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <audio id="bgMusic" src="Hh.mp3" loop preload="metadata"></audio>
@@ -17,6 +25,14 @@
   <canvas id="heartCanvas"></canvas>
   <canvas id="ringOverlayCanvas"></canvas>
   <canvas id="spotlightParticlesCanvas"></canvas>
+
+  <div id="sakuraViewport" class="sakura-viewport" aria-hidden="true">
+    <canvas id="sakuraWebgl"></canvas>
+    <canvas id="sakuraCursorCanvas"></canvas>
+    <div class="sakura-vignette"></div>
+  </div>
+  <div id="sakuraNoteBanner" class="sakura-note-banner" aria-live="polite"></div>
+
   <div id="videoHeartCaption" class="video-heart-caption" aria-hidden="true">I LOVE YOU 💗</div>
 
   <button id="skipIntroBtn" class="intro-skip-btn" type="button">تخطي</button>
@@ -53,7 +69,7 @@
       </div>
 
       <div class="meta-strip">
-        <span id="stepCounter">1 / 9</span>
+        <span id="stepCounter">1 / 10</span>
         <span id="stageLabel" class="stage-pill">Intro</span>
       </div>
 
@@ -136,7 +152,7 @@
     </div>
   </main>
 
-  <script>
+  <script type="module">
     const CONFIG = {
       secretCode: 'm&m',
       callUrl: 'tel:+201042185814',
@@ -203,7 +219,6 @@
         lotusController.resize();
       }
 
-      // تجنب إعادة تهيئة الجسيمات بالكامل عند تغيّر الارتفاع فقط (مثل فتح الكيبورد)
       if (swirlParticles.length === 0 || Math.abs(width - prevWidth) > 36) {
         prevWidth = width;
         initSwirlHeartParticles();
@@ -410,7 +425,6 @@
       }
     }
 
-    // قلب النيون المضيء (نسخة مكثفة وواضحة جدًا)
     const SWIRL_COLORS = ['#ff2ec4', '#d46bff', '#4cc9f0', '#ff8fd0', '#ffffff'];
     const swirlParticles = [];
     const starfield = [];
@@ -616,7 +630,6 @@
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      // هالة خارجية ضخمة ناعمة تحيط بالقلب
       const auraGrad = ctx.createRadialGradient(cx, cy - scale * 2.5, scale * 2, cx, cy, scale * 23);
       auraGrad.addColorStop(0, `rgba(255, 80, 215, ${0.24 * alpha})`);
       auraGrad.addColorStop(0.55, `rgba(180, 50, 255, ${0.12 * alpha})`);
@@ -626,7 +639,6 @@
       ctx.arc(cx, cy, scale * 23, 0, Math.PI * 2);
       ctx.fill();
 
-      // محيط قلب نيون مزدوج لزيادة الحدة
       ctx.beginPath();
       for (let step = 0; step <= 120; step++) {
         const t = (step / 120) * Math.PI * 2;
@@ -641,7 +653,6 @@
       ctx.lineWidth = Math.max(2, scale * 0.24 * (1 + pulse * 0.6));
       ctx.stroke();
 
-      // قوسان داخليان بارزان
       ctx.strokeStyle = `rgba(255, 210, 250, ${0.65 * alpha})`;
       ctx.lineWidth = Math.max(1.8, scale * 0.16);
 
@@ -686,7 +697,6 @@
 
       gatherProgress = Math.min(1, gatherProgress + 0.014);
 
-      // خلفية نجوم متلألئة
       ctx.save();
       for (let i = 0; i < starfield.length; i++) {
         const s = starfield[i];
@@ -1302,6 +1312,489 @@
       };
     })();
 
+    // وحدة شجرة الساكورا ثلاثية الأبعاد (ثابتة بدون دوران وبدون أزرار + ورق حب يحتوي على "بنوتي")
+    const sakuraController = (() => {
+      const viewport = document.getElementById('sakuraViewport');
+      const webglCanvas = document.getElementById('sakuraWebgl');
+      const cursorCanvas = document.getElementById('sakuraCursorCanvas');
+      const noteBanner = document.getElementById('sakuraNoteBanner');
+
+      if (!viewport || !webglCanvas || !cursorCanvas) return null;
+
+      const LOVE_NOTES = [
+        'بنوتي',
+        'بحبك 💗',
+        'Zomorrod',
+        'يا عمري',
+        'نبدأ من جديد',
+        'أمان قلبي',
+        'وحشتيني',
+        'دنيتي كلها',
+        'فرصة جديدة'
+      ];
+
+      let THREE = null;
+      let renderer = null;
+      let composer = null;
+      let controls = null;
+      let scene = null;
+      let camera = null;
+      let greenGlowLight = null;
+      let ringMat = null;
+      let branchMeshes = [];
+      let blossoms = null;
+      let blossomData = [];
+      let petals = null;
+      let petalState = [];
+      let treeGroup = null;
+      let dummy = null;
+      let greenEmissive = null;
+      let pinkEmissive = null;
+
+      let noteBannerTimer = null;
+      let noteTextures = [];
+      let loveNoteSprites = [];
+      let loveNoteState = [];
+      const loveNoteCount = 26;
+
+      let initialized = false;
+      let initializing = false;
+      let active = false;
+      let rafId = null;
+      let startTime = 0;
+      let bloomMix = 0;
+      const autoBloom = true;
+      const blossomCount = 4800;
+      const petalCount = 1600;
+
+      const cctx = cursorCanvas.getContext('2d');
+      const sparks = [];
+
+      function showNoteBanner(text) {
+        if (!noteBanner) return;
+        noteBanner.textContent = text;
+        noteBanner.classList.add('is-visible');
+        clearTimeout(noteBannerTimer);
+        noteBannerTimer = setTimeout(() => {
+          noteBanner.classList.remove('is-visible');
+        }, 3600);
+      }
+
+      function createLoveNoteTexture(text) {
+        const c = document.createElement('canvas');
+        c.width = 340;
+        c.height = 148;
+        const g = c.getContext('2d');
+
+        g.fillStyle = 'rgba(10, 14, 28, 0.94)';
+        g.beginPath();
+        g.roundRect(10, 14, 320, 120, 26);
+        g.fill();
+
+        g.lineWidth = 4.5;
+        g.strokeStyle = '#ffd56b';
+        g.stroke();
+
+        g.fillStyle = '#fff9e6';
+        g.font = '700 46px "Amiri", "Cairo", serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        g.shadowBlur = 8;
+        g.fillText(text, 170, 76);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      }
+
+      function initLoveNoteSprites() {
+        noteTextures = LOVE_NOTES.map((txt) => createLoveNoteTexture(txt));
+        for (let i = 0; i < loveNoteCount; i++) {
+          const phraseIndex = i % LOVE_NOTES.length;
+          const mat = new THREE.SpriteMaterial({
+            map: noteTextures[phraseIndex],
+            transparent: true,
+            opacity: 0.95,
+            depthWrite: false
+          });
+          const sprite = new THREE.Sprite(mat);
+          const state = {
+            phrase: LOVE_NOTES[phraseIndex],
+            x: (Math.random() - 0.5) * 9.2,
+            y: 1.5 + Math.random() * 7.2,
+            z: (Math.random() - 0.5) * 8.2,
+            speedY: 0.007 + Math.random() * 0.01,
+            drift: Math.random() * Math.PI * 2
+          };
+          sprite.position.set(state.x, state.y, state.z);
+          sprite.scale.set(1.45, 0.64, 1);
+          sprite.material.rotation = 0;
+          scene.add(sprite);
+          loveNoteSprites.push(sprite);
+          loveNoteState.push(state);
+        }
+      }
+
+      const onPointerMove = (e) => {
+        if (!active) return;
+        for (let i = 0; i < 3; i++) {
+          sparks.push({
+            x: e.clientX,
+            y: e.clientY,
+            vx: (Math.random() - 0.5) * 2.2,
+            vy: (Math.random() - 0.5) * 2.2 - 0.5,
+            life: 1
+          });
+        }
+      };
+
+      const onResize = () => {
+        if (!initialized || !renderer || !composer || !camera) return;
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        composer.setSize(window.innerWidth, window.innerHeight);
+        cursorCanvas.width = window.innerWidth;
+        cursorCanvas.height = window.innerHeight;
+      };
+
+      async function initScene() {
+        if (initialized || initializing) return;
+        initializing = true;
+
+        try {
+          const [threeMod, orbitMod, composerMod, renderPassMod, bloomPassMod] = await Promise.all([
+            import('three'),
+            import('three/addons/controls/OrbitControls.js'),
+            import('three/addons/postprocessing/EffectComposer.js'),
+            import('three/addons/postprocessing/RenderPass.js'),
+            import('three/addons/postprocessing/UnrealBloomPass.js')
+          ]);
+
+          THREE = threeMod;
+          const { OrbitControls } = orbitMod;
+          const { EffectComposer } = composerMod;
+          const { RenderPass } = renderPassMod;
+          const { UnrealBloomPass } = bloomPassMod;
+
+          renderer = new THREE.WebGLRenderer({
+            canvas: webglCanvas,
+            antialias: true,
+            powerPreference: 'high-performance'
+          });
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.1;
+
+          scene = new THREE.Scene();
+          scene.fog = new THREE.FogExp2(0x05060a, 0.032);
+
+          camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 120);
+          camera.position.set(0, 4.8, 13.5);
+
+          controls = new OrbitControls(camera, renderer.domElement);
+          controls.enableRotate = false;
+          controls.enableZoom = false;
+          controls.enablePan = false;
+          controls.enableDamping = false;
+          controls.target.set(0, 3.4, 0);
+
+          composer = new EffectComposer(renderer);
+          composer.addPass(new RenderPass(scene, camera));
+          const bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            0.85,
+            0.55,
+            0.22
+          );
+          composer.addPass(bloomPass);
+
+          scene.add(new THREE.AmbientLight(0x3a2b3d, 1.2));
+          const keyLight = new THREE.PointLight(0xff9ec4, 28, 30);
+          keyLight.position.set(4, 8, 6);
+          scene.add(keyLight);
+
+          greenGlowLight = new THREE.PointLight(0x2eff9b, 20, 18);
+          greenGlowLight.position.set(0, 1.2, 0);
+          scene.add(greenGlowLight);
+
+          const ringGeo = new THREE.RingGeometry(2.3, 2.52, 96);
+          ringMat = new THREE.MeshBasicMaterial({
+            color: 0x5effb8,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.75
+          });
+          const baseRing = new THREE.Mesh(ringGeo, ringMat);
+          baseRing.rotation.x = -Math.PI / 2;
+          baseRing.position.y = 0.04;
+          scene.add(baseRing);
+
+          treeGroup = new THREE.Group();
+          scene.add(treeGroup);
+
+          const branchMat = new THREE.MeshStandardMaterial({
+            color: 0x2c1c24,
+            emissive: 0x16ff8a,
+            emissiveIntensity: 1.6,
+            roughness: 0.85
+          });
+
+          const crownTips = [];
+          function addBranch(start, dir, length, radius, depth, maxDepth) {
+            const end = start.clone().addScaledVector(dir, length);
+            const curve = new THREE.CatmullRomCurve3([
+              start.clone(),
+              start.clone().lerp(end, 0.5).add(new THREE.Vector3(
+                (Math.random() - 0.5) * 0.35,
+                0.18,
+                (Math.random() - 0.5) * 0.35
+              )),
+              end.clone()
+            ]);
+
+            const geo = new THREE.TubeGeometry(curve, 8, radius, 7, false);
+            const mesh = new THREE.Mesh(geo, branchMat.clone());
+            mesh.scale.set(1, 0.001, 1);
+            mesh.userData = { depth, growStart: depth * 0.14, growDuration: 0.35 };
+            treeGroup.add(mesh);
+            branchMeshes.push(mesh);
+
+            if (depth >= maxDepth - 1) crownTips.push(end.clone());
+
+            if (depth < maxDepth) {
+              const children = depth === 0 ? 3 : 2 + Math.floor(Math.random() * 2);
+              for (let i = 0; i < children; i++) {
+                const angle = (i / children) * Math.PI * 2 + (Math.random() - 0.5) * 0.9;
+                const spread = 0.42 + depth * 0.08;
+                const nextDir = new THREE.Vector3(
+                  dir.x * 0.45 + Math.cos(angle) * spread,
+                  Math.max(0.28, dir.y * 0.78 + (Math.random() - 0.25) * 0.35),
+                  dir.z * 0.45 + Math.sin(angle) * spread
+                ).normalize();
+
+                addBranch(end, nextDir, length * (0.72 + Math.random() * 0.12), radius * 0.66, depth + 1, maxDepth);
+              }
+            }
+          }
+
+          addBranch(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 2.3, 0.34, 0, 4);
+
+          const blossomGeo = new THREE.IcosahedronGeometry(0.11, 0);
+          const blossomMat = new THREE.MeshStandardMaterial({
+            color: 0xffb7d5,
+            emissive: 0xff5c9d,
+            emissiveIntensity: 0.45,
+            roughness: 0.5
+          });
+          blossoms = new THREE.InstancedMesh(blossomGeo, blossomMat, blossomCount);
+          blossoms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+          const palette = [0xff85b8, 0xffb3d1, 0xffe0ec, 0xff5c9d];
+          const tmpColor = new THREE.Color();
+          for (let i = 0; i < blossomCount; i++) {
+            const tip = crownTips[i % crownTips.length] || new THREE.Vector3(0, 5, 0);
+            const offset = new THREE.Vector3(
+              (Math.random() - 0.5) * 2.5,
+              (Math.random() - 0.35) * 1.9,
+              (Math.random() - 0.5) * 2.5
+            );
+            blossomData.push({
+              targetPos: tip.clone().add(offset),
+              scale: 0.4 + Math.random() * 1.15,
+              phase: Math.random() * Math.PI * 2
+            });
+            tmpColor.setHex(palette[Math.floor(Math.random() * palette.length)]);
+            blossoms.setColorAt(i, tmpColor);
+          }
+          scene.add(blossoms);
+
+          const petalGeo = new THREE.PlaneGeometry(0.16, 0.11);
+          const petalMat = new THREE.MeshBasicMaterial({
+            color: 0xff9ec7,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.85
+          });
+          petals = new THREE.InstancedMesh(petalGeo, petalMat, petalCount);
+          for (let i = 0; i < petalCount; i++) {
+            petalState.push({
+              x: (Math.random() - 0.5) * 14,
+              y: Math.random() * 10,
+              z: (Math.random() - 0.5) * 14,
+              speedY: 0.012 + Math.random() * 0.025,
+              drift: Math.random() * Math.PI * 2,
+              rot: Math.random() * Math.PI * 2
+            });
+          }
+          scene.add(petals);
+
+          initLoveNoteSprites();
+          webglCanvas.addEventListener('pointerdown', () => {
+            if (!active || !loveNoteState.length) return;
+            const pick = loveNoteState[Math.floor(Math.random() * loveNoteState.length)];
+            showNoteBanner(`💌 ${pick.phrase}`);
+          });
+
+          cursorCanvas.width = window.innerWidth;
+          cursorCanvas.height = window.innerHeight;
+          dummy = new THREE.Object3D();
+          greenEmissive = new THREE.Color(0x16ff8a);
+          pinkEmissive = new THREE.Color(0x4a1228);
+
+          window.addEventListener('pointermove', onPointerMove, { passive: true });
+          window.addEventListener('resize', onResize, { passive: true });
+
+          initialized = true;
+          startTime = performance.now();
+          bloomMix = 0;
+          if (active) startLoop();
+        } finally {
+          initializing = false;
+        }
+      }
+
+      function animate(now) {
+        if (!active || !initialized) {
+          rafId = null;
+          return;
+        }
+        rafId = requestAnimationFrame(animate);
+
+        const t = (now - startTime) * 0.001;
+
+        for (const mesh of branchMeshes) {
+          const { growStart, growDuration } = mesh.userData;
+          const p = THREE.MathUtils.clamp((t - growStart) / growDuration, 0, 1);
+          const eased = 1 - Math.pow(1 - p, 3);
+          mesh.scale.set(eased, Math.max(0.001, eased), eased);
+
+          if (autoBloom) {
+            bloomMix = THREE.MathUtils.clamp((t - 2.6) / 2.2, 0, 1);
+          }
+          mesh.material.emissive.copy(greenEmissive).lerp(pinkEmissive, bloomMix);
+          mesh.material.emissiveIntensity = THREE.MathUtils.lerp(1.8, 0.25, bloomMix);
+        }
+
+        greenGlowLight.intensity = THREE.MathUtils.lerp(24, 1.5, bloomMix);
+        ringMat.color.setHex(bloomMix > 0.5 ? 0xff9ec7 : 0x5effb8);
+        ringMat.opacity = 0.45 + Math.sin(t * 2.5) * 0.2;
+
+        const blossomVisibility = THREE.MathUtils.clamp((t - 2.2) / 2.5, 0, 1);
+        for (let i = 0; i < blossomCount; i++) {
+          const b = blossomData[i];
+          const s = b.scale * blossomVisibility * (0.88 + Math.sin(t * 2 + b.phase) * 0.12);
+          dummy.position.copy(b.targetPos);
+          dummy.position.y += Math.sin(t * 1.4 + b.phase) * 0.06;
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(Math.max(0.0001, s));
+          dummy.updateMatrix();
+          blossoms.setMatrixAt(i, dummy.matrix);
+        }
+        blossoms.instanceMatrix.needsUpdate = true;
+
+        for (let i = 0; i < petalCount; i++) {
+          const p = petalState[i];
+          p.y -= p.speedY;
+          p.x += Math.sin(t * 1.5 + p.drift) * 0.015;
+          if (p.y < 0.08) {
+            p.y = 8.5 + Math.random() * 2;
+            p.x = (Math.random() - 0.5) * 10;
+            p.z = (Math.random() - 0.5) * 10;
+          }
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.rotation.set(p.rot, p.rot * 0.7, p.drift);
+          dummy.scale.setScalar(blossomVisibility);
+          dummy.updateMatrix();
+          petals.setMatrixAt(i, dummy.matrix);
+        }
+        petals.instanceMatrix.needsUpdate = true;
+
+        const noteVisibility = THREE.MathUtils.clamp((t - 2.4) / 2.2, 0, 1);
+        for (let i = 0; i < loveNoteSprites.length; i++) {
+          const st = loveNoteState[i];
+          const sp = loveNoteSprites[i];
+          st.y -= st.speedY;
+          st.x += Math.sin(t * 1.1 + st.drift) * 0.012;
+
+          if (st.y < 0.65) {
+            st.y = 8.2 + Math.random() * 2.2;
+            st.x = (Math.random() - 0.5) * 9.2;
+            st.z = (Math.random() - 0.5) * 8.2;
+          }
+
+          sp.position.set(st.x, st.y, st.z);
+          sp.material.rotation = 0;
+          sp.material.opacity = 0.95 * noteVisibility;
+          sp.visible = noteVisibility > 0.02;
+        }
+
+        treeGroup.rotation.y = 0;
+
+        cctx.clearRect(0, 0, cursorCanvas.width, cursorCanvas.height);
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.x += s.vx;
+          s.y += s.vy;
+          s.life -= 0.03;
+          if (s.life <= 0) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          cctx.beginPath();
+          cctx.arc(s.x, s.y, 2.2 * s.life, 0, Math.PI * 2);
+          cctx.fillStyle = `rgba(255, 182, 213, ${s.life})`;
+          cctx.fill();
+        }
+
+        controls.update();
+        composer.render();
+      }
+
+      function startLoop() {
+        if (!rafId && active && initialized) {
+          rafId = requestAnimationFrame(animate);
+        }
+      }
+
+      function stopLoop() {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      return {
+        isActive: () => active,
+        setActive(enabled) {
+          active = Boolean(enabled);
+          document.body.classList.toggle('sakura-mode', active);
+          if (active) {
+            stopHeartLoop();
+            lotusController?.setActive(false);
+            if (!initialized) {
+              initScene();
+            } else {
+              onResize();
+              startLoop();
+            }
+          } else {
+            stopLoop();
+            clearTimeout(noteBannerTimer);
+            noteBanner?.classList.remove('is-visible');
+            cctx.clearRect(0, 0, cursorCanvas.width, cursorCanvas.height);
+            sparks.length = 0;
+          }
+        },
+        pause: stopLoop,
+        resume: () => {
+          if (active && initialized) startLoop();
+        }
+      };
+    })();
+
     window.addEventListener('resize', resizeCanvas, { passive: true });
     resizeCanvas();
 
@@ -1345,9 +1838,13 @@
         wasHeartRunningBeforeHide = Boolean(heartRafId);
         stopHeartLoop();
         lotusController?.pauseBuild();
+        sakuraController?.pause();
       } else {
-        if (wasHeartRunningBeforeHide && !lotusController?.isActive()) startHeartLoop();
+        if (wasHeartRunningBeforeHide && !lotusController?.isActive() && !sakuraController?.isActive()) {
+          startHeartLoop();
+        }
         lotusController?.resumeBuild();
+        sakuraController?.resume();
       }
     });
 
@@ -1418,6 +1915,13 @@
         src: '',
         isLotusPage: true,
         body: 'فتّحت الوردة دي على اسمك عشان أقولك: حتى في لحظات العتاب، إنتِ أكتر حاجة نفسي أحافظ عليها. 🪷💕'
+      },
+      {
+        stage: 'Sakura · Zomorrod',
+        title: 'شجرة الساكورا — Zomorrod',
+        src: '',
+        isSakuraPage: true,
+        body: 'حتى في الشتاء، في ربيع بيطلع جوايا أول ما اسمك ييجي في بالي. 🌸✨'
       },
       {
         stage: 'Final Step',
@@ -1598,7 +2102,14 @@
         resetFinaleState();
       }
 
-      lotusController?.setActive(Boolean(item.isLotusPage));
+      const isLotus = Boolean(item.isLotusPage);
+      const isSakura = Boolean(item.isSakuraPage);
+      sakuraController?.setActive(isSakura);
+      lotusController?.setActive(!isSakura && isLotus);
+      if (!isSakura && !isLotus) {
+        startHeartLoop();
+      }
+
       syncFinalPageState(item);
       updateStepDots();
       syncNavState();
