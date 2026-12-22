@@ -693,9 +693,11 @@ body.lotus-mode .content-box {
 }
 
 .nav-box-btn.prev-box.is-disabled,
+.nav-box-btn.next-box.is-disabled,
 .nav-box-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+  animation: none;
 }
 
 .nav-box-btn.next-box {
